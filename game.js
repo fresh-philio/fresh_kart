@@ -2,7 +2,7 @@
 /* Fresh Kart v0.0.1 – Mode-7-Prototyp
    Prozedurale Strecke (Catmull-Rom-Spline), steuerbares Kart, 5 CPU-Gegner. */
 (() => {
-const VERSION = '0.0.1';
+const VERSION = '0.0.2';
 
 /* ================= Konfiguration ================= */
 const W = 216;                 // interne Renderbreite (Pixel-Look)
@@ -58,6 +58,10 @@ function splineFromControls(ctrl) {
     const p0 = ctrl[(i - 1 + K) % K], p1 = ctrl[i], p2 = ctrl[(i + 1) % K], p3 = ctrl[(i + 2) % K];
     for (let s = 0; s < 40; s++) dense.push(catmull(p0, p1, p2, p3, s / 40));
   }
+  return resample(dense);
+}
+
+function resample(dense) {
   const len = dense.length, cum = [0];
   for (let i = 1; i <= len; i++) {
     const a = dense[i - 1], b = dense[i % len];
@@ -75,6 +79,32 @@ function splineFromControls(ctrl) {
   return pts;
 }
 
+// glättet Knicks lokal, bis kein Radius mehr unter ~96 liegt
+function relax(pts) {
+  const minTurn = (2 * STEP) / 96;
+  for (let round = 0; round < 40; round++) {
+    let any = false;
+    for (let pass = 0; pass < 12; pass++) {
+      const n = pts.length;
+      const ang = pts.map((p, i) => { const a = pts[(i - 1 + n) % n], b = pts[(i + 1) % n]; return Math.atan2(b.y - a.y, b.x - a.x); });
+      const flag = new Uint8Array(n);
+      let cnt = 0;
+      for (let i = 0; i < n; i++) if (Math.abs(wrap(ang[(i + 2) % n] - ang[i])) > minTurn) { flag[i] = flag[(i + 1) % n] = flag[(i + 2) % n] = 1; }
+      for (let i = 0; i < n; i++) cnt += flag[i];
+      if (!cnt) break;
+      any = true;
+      pts = pts.map((p, i) => {
+        if (!flag[i]) return p;
+        const a = pts[(i - 1 + n) % n], b = pts[(i + 1) % n];
+        return { x: 0.5 * p.x + 0.25 * (a.x + b.x), y: 0.5 * p.y + 0.25 * (a.y + b.y) };
+      });
+    }
+    pts = resample(pts);
+    if (!any) break;
+  }
+  return pts;
+}
+
 function validate(pts) {
   const n = pts.length;
   // Bounding Box
@@ -83,9 +113,16 @@ function validate(pts) {
   if (x1 - x0 > TEX - 380 || y1 - y0 > TEX - 380) return false;
   // Kurvenradius
   const ang = pts.map((p, i) => { const a = pts[(i - 1 + n) % n], b = pts[(i + 1) % n]; return Math.atan2(b.y - a.y, b.x - a.x); });
-  let maxTurn = 0;
-  for (let i = 0; i < n; i++) maxTurn = Math.max(maxTurn, Math.abs(wrap(ang[(i + 2) % n] - ang[i])));
-  if ((2 * STEP) / maxTurn < 110) return false;
+  // Schwierigkeit: mehrere enge Kurven, mindestens eine Haarnadel (nur mit Drift schaffbar)
+  let groups = 0, inSharp = false, hardest = 1e9, drift = 0;
+  for (let i = 0; i < n; i++) {
+    const r = (2 * STEP) / Math.max(Math.abs(wrap(ang[(i + 2) % n] - ang[i])), 1e-3);
+    if (r < 150) { if (!inSharp) { groups++; inSharp = true; } } else inSharp = false;
+    if (r < 117) drift++;
+    hardest = Math.min(hardest, r);
+  }
+  const frac = drift / n;
+  if (hardest < 88 || hardest > 118 || groups < 4 || frac < 0.1 || frac > 0.3) return false;
   // Abstand nicht benachbarter Teilstücke
   for (let i = 0; i < n; i += 3) for (let j = i + 1; j < n; j += 3) {
     const dd = Math.min(j - i, n - (j - i));
@@ -97,17 +134,18 @@ function validate(pts) {
 
 function makeTrack(seed) {
   let pts = null;
-  for (let attempt = 0; attempt < 80 && !pts; attempt++) {
+  for (let attempt = 0; attempt < 600 && !pts; attempt++) {
     const rnd = mulberry32(seed * 1013 + attempt * 7919);
-    const K = 10 + Math.floor(rnd() * 5), R = 760, ctrl = [];
+    const K = 13 + Math.floor(rnd() * 6), R = 760, ctrl = [];
     for (let i = 0; i < K; i++) {
-      const a = ((i + (rnd() - 0.5) * 0.5) / K) * TAU;
-      const r = R * (0.5 + 0.5 * rnd());
+      const a = ((i + (rnd() - 0.5) * 0.6) / K) * TAU;
+      const r = R * (0.34 + 0.66 * rnd());
       ctrl.push({ x: Math.cos(a) * r, y: Math.sin(a) * r });
     }
-    const cand = splineFromControls(ctrl);
+    const cand = relax(splineFromControls(ctrl));
     if (validate(cand)) pts = cand;
   }
+  const pts_ok = !!pts;
   if (!pts) { // Fallback: Ellipse
     const ctrl = [];
     for (let i = 0; i < 12; i++) ctrl.push({ x: Math.cos((i / 12) * TAU) * 740, y: Math.sin((i / 12) * TAU) * 480 });
@@ -126,7 +164,13 @@ function makeTrack(seed) {
     ang[i] = Math.atan2(ty, tx);
     nx[i] = -ty / l; ny[i] = tx / l;           // rechte Seite (y nach unten)
   }
-  const track = { seed, N, px, py, ang, nx, ny };
+  // variable Streckenbreite (halbe Breite pro Punkt), glatt und geschlossen
+  const rw = mulberry32(seed * 17 + 3), p1 = rw() * TAU, p2 = rw() * TAU, hw = new Float32Array(N);
+  for (let i = 0; i < N; i++) {
+    const u = 0.5 + 0.25 * Math.sin((i * TAU * 3) / N + p1) + 0.25 * Math.sin((i * TAU * 7) / N + p2);
+    hw[i] = (ROAD_W / 2) * (0.72 + 0.28 * u);
+  }
+  const track = { seed, N, px, py, ang, nx, ny, hw, fallback: !pts_ok };
   buildTexture(track);
   placeTrees(track);
   buildMini(track);
@@ -139,26 +183,22 @@ function buildTexture(t) {
   g.fillStyle = css(GRASS1); g.fillRect(0, 0, TEX, TEX);
   g.fillStyle = css(GRASS2);
   for (let ty = 0; ty < TEX / 64; ty++) for (let tx = 0; tx < TEX / 64; tx++) if ((tx + ty) & 1) g.fillRect(tx * 64, ty * 64, 64, 64);
-  const { N, px, py, ang, nx, ny } = t;
-  // Schotter-Rand
-  g.lineJoin = 'round'; g.lineCap = 'round';
-  g.strokeStyle = '#c2a46a'; g.lineWidth = ROAD_W + 46;
-  g.beginPath(); g.moveTo(px[0], py[0]);
-  for (let i = 1; i < N; i++) g.lineTo(px[i], py[i]);
-  g.closePath(); g.stroke();
-  // Band-Funktion (Quads ohne Lücken)
-  const band = (i, hw, col) => {
-    const j = (i + 1) % N;
+  const { N, px, py, ang, nx, ny, hw } = t;
+  const hw0 = hw[0];
+  // Band-Funktion (Quads ohne Lücken), ex = Zusatzbreite zur halben Streckenbreite
+  const band = (i, ex, col) => {
+    const j = (i + 1) % N, a = hw[i] + ex, b = hw[j] + ex;
     g.fillStyle = col; g.strokeStyle = col; g.lineWidth = 1.2; g.lineJoin = 'miter';
     g.beginPath();
-    g.moveTo(px[i] + nx[i] * hw, py[i] + ny[i] * hw);
-    g.lineTo(px[j] + nx[j] * hw, py[j] + ny[j] * hw);
-    g.lineTo(px[j] - nx[j] * hw, py[j] - ny[j] * hw);
-    g.lineTo(px[i] - nx[i] * hw, py[i] - ny[i] * hw);
+    g.moveTo(px[i] + nx[i] * a, py[i] + ny[i] * a);
+    g.lineTo(px[j] + nx[j] * b, py[j] + ny[j] * b);
+    g.lineTo(px[j] - nx[j] * b, py[j] - ny[j] * b);
+    g.lineTo(px[i] - nx[i] * a, py[i] - ny[i] * a);
     g.closePath(); g.fill(); g.stroke();
   };
-  for (let i = 0; i < N; i++) band(i, ROAD_W / 2 + 9, ((i >> 1) & 1) ? '#ececec' : '#d62c2c');
-  for (let i = 0; i < N; i++) band(i, ROAD_W / 2, ((i / 3) | 0) & 1 ? '#5b5d6e' : '#545668');
+  for (let i = 0; i < N; i++) band(i, 23, '#c2a46a');
+  for (let i = 0; i < N; i++) band(i, 9, ((i >> 1) & 1) ? '#ececec' : '#d62c2c');
+  for (let i = 0; i < N; i++) band(i, 0, ((i / 3) | 0) & 1 ? '#5b5d6e' : '#545668');
   // Mittelstrich
   g.strokeStyle = '#e6e6f0'; g.lineWidth = 3; g.lineCap = 'butt';
   for (let i = 0; i < N; i++) if (i % 6 < 3) {
@@ -169,7 +209,7 @@ function buildTexture(t) {
   g.save(); g.translate(px[0], py[0]); g.rotate(ang[0]);
   for (let r = 0; r < 2; r++) for (let k = 0; k < 12; k++) {
     g.fillStyle = (r + k) & 1 ? '#ffffff' : '#141414';
-    g.fillRect(-7 + r * 7, -ROAD_W / 2 + k * 10, 7, 10);
+    g.fillRect(-7 + r * 7, -hw0 + k * (hw0 / 6), 7, hw0 / 6);
   }
   g.restore();
   const id = g.getImageData(0, 0, TEX, TEX);
@@ -298,7 +338,7 @@ function nearest(k) {
 }
 
 function physics(k, dt) {
-  const off = k.dist > ROAD_W / 2 + 10;
+  const off = k.dist > track.hw[k.idx] + 10;
   k.off = off;
   k.steer += (k.steerCmd - k.steer) * Math.min(1, dt * 9);
   let sp = Math.hypot(k.vx, k.vy);
@@ -307,10 +347,12 @@ function physics(k, dt) {
   else { if (k.wasDrift && k.driftT > 0.9) k.boostT = k.driftT > 2 ? 1.2 : 0.7; k.driftT = 0; }
   k.wasDrift = drifting; k.drifting = drifting;
   if (k.boostT > 0) k.boostT -= dt;
-  const cap = k.cap * (k.boostT > 0 ? 1.3 : 1) * (off ? 0.45 : 1);
+  // Lenken bremst (Untersteuern); Drift bremst weniger, erlaubt aber engere Radien
+  const scrub = drifting ? 0.94 : 1 - 0.24 * Math.abs(k.steer) * Math.min(1, sp / 200);
+  const cap = k.cap * (k.boostT > 0 ? 1.3 : 1) * (off ? 0.45 : 1) * scrub;
   if (sp < cap) sp = Math.min(cap, sp + (k.boostT > 0 ? 900 : 260) * dt);
   else sp = Math.max(cap, sp - (off ? 500 : 200) * dt);
-  k.ang += k.steer * 2.3 * Math.min(1, sp / 120) * (drifting ? 1.4 : 1) * dt;
+  k.ang += k.steer * 2.3 * Math.min(1, sp / 120) * (drifting ? 1.55 : 1) * dt;
   const grip = drifting ? 1.8 : 10, f = 1 - Math.exp(-grip * dt);
   k.vx += (Math.cos(k.ang) * sp - k.vx) * f;
   k.vy += (Math.sin(k.ang) * sp - k.vy) * f;
@@ -329,7 +371,8 @@ function aiControl(k) {
   const { N, px, py, nx, ny, ang } = track;
   const look = 5 + Math.floor(k.speed / 45);
   const ti = (k.idx + look) % N;
-  const lane = k.lane + Math.sin(simTime * 0.4 + k.ph) * 22;
+  const hwl = track.hw[ti] - 26;
+  const lane = clamp(k.lane + Math.sin(simTime * 0.4 + k.ph) * 22, -hwl, hwl);
   const tx = px[ti] + nx[ti] * lane, ty = py[ti] + ny[ti] * lane;
   const diff = wrap(Math.atan2(ty - k.y, tx - k.x) - k.ang);
   k.steerCmd = clamp(diff * 2.6 + Math.sin(simTime * 1.7 + k.ph * 3) * 0.05, -1, 1);
