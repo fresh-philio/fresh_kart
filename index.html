@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#101018">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Fresh Kart">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="icon" href="icon-192.png">
+<title>Fresh Kart</title>
+<style>
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;-webkit-touch-callout:none;user-select:none;-webkit-user-select:none}
+  html,body{margin:0;height:100%;background:#101018;overflow:hidden;overscroll-behavior:none;touch-action:none;font-family:ui-monospace,Menlo,Consolas,monospace}
+  #wrap{position:fixed;inset:0;display:flex;align-items:center;justify-content:center}
+  canvas{image-rendering:pixelated;image-rendering:crisp-edges;display:block;background:#000}
+  .btn{position:fixed;bottom:calc(18px + env(safe-area-inset-bottom));width:76px;height:76px;border-radius:50%;border:3px solid rgba(255,255,255,.75);background:rgba(20,20,32,.45);color:#fff;font:bold 30px/1 ui-monospace,monospace;display:flex;align-items:center;justify-content:center;backdrop-filter:blur(2px)}
+  .btn.on{background:rgba(255,225,77,.55)}
+  #bL{left:14px}
+  #bR{left:104px}
+  #bD{right:14px;width:92px;height:92px;font-size:15px;border-color:#ffe14d;color:#ffe14d}
+  #bNew{position:fixed;bottom:calc(8px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);background:rgba(20,20,32,.6);color:#fff;border:2px solid rgba(255,255,255,.5);border-radius:10px;padding:4px 8px;font:bold 10px ui-monospace,monospace;display:none}
+  #result{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(86vw,340px);background:rgba(16,16,24,.92);border:3px solid #ffe14d;border-radius:14px;padding:16px;color:#fff;text-align:center}
+  #result[hidden]{display:none}
+  #result h2{margin:0 0 8px;color:#ffe14d}
+  #result ol{text-align:left;margin:0 0 14px;padding-left:32px;line-height:1.7}
+  #result li.me{color:#ffe14d;font-weight:bold}
+  #result .row{display:flex;gap:10px}
+  #result button{flex:1;padding:12px 6px;border-radius:10px;border:0;background:#ffe14d;color:#101018;font:bold 14px ui-monospace,monospace}
+  @media (hover:hover) and (pointer:fine){#bNew{display:block}}
+</style>
+</head>
+<body>
+<div id="wrap"><canvas id="c" width="216" height="384"></canvas></div>
+<div class="btn" id="bL">◀</div>
+<div class="btn" id="bR">▶</div>
+<div class="btn" id="bD">DRIFT</div>
+<button id="bNew">Neue Strecke</button>
+<div id="result" hidden></div>
+<script src="game.js"></script>
+</body>
+</html>
