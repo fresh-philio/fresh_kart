@@ -17,11 +17,12 @@
   html,body{margin:0;height:100%;background:#101018;overflow:hidden;overscroll-behavior:none;touch-action:none;font-family:ui-monospace,Menlo,Consolas,monospace}
   #wrap{position:fixed;inset:0;display:flex;align-items:center;justify-content:center}
   canvas{image-rendering:pixelated;image-rendering:crisp-edges;display:block;background:#000}
-  .btn{position:fixed;bottom:calc(18px + env(safe-area-inset-bottom));width:76px;height:76px;border-radius:50%;border:3px solid rgba(255,255,255,.75);background:rgba(20,20,32,.45);color:#fff;font:bold 30px/1 ui-monospace,monospace;display:flex;align-items:center;justify-content:center;backdrop-filter:blur(2px)}
+  .btn{position:fixed;bottom:calc(18px + env(safe-area-inset-bottom));width:72px;height:72px;border-radius:50%;border:3px solid rgba(255,255,255,.75);background:rgba(20,20,32,.45);color:#fff;font:bold 30px/1 ui-monospace,monospace;display:flex;align-items:center;justify-content:center;backdrop-filter:blur(2px)}
   .btn.on{background:rgba(255,225,77,.55)}
-  #bL{left:14px}
-  #bR{left:104px}
-  #bD{right:14px;width:92px;height:92px;font-size:15px;border-color:#ffe14d;color:#ffe14d}
+  #bL{left:10px}
+  #bR{left:90px}
+  #bD{right:10px;width:88px;height:88px;font-size:15px;border-color:#ffe14d;color:#ffe14d}
+  #bI{right:106px;font-size:14px;border-color:#7cf0ff;color:#7cf0ff}
   #bNew{position:fixed;bottom:calc(8px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);background:rgba(20,20,32,.6);color:#fff;border:2px solid rgba(255,255,255,.5);border-radius:10px;padding:4px 8px;font:bold 10px ui-monospace,monospace;display:none}
   #result{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(86vw,340px);background:rgba(16,16,24,.92);border:3px solid #ffe14d;border-radius:14px;padding:16px;color:#fff;text-align:center}
   #result[hidden]{display:none}
@@ -38,6 +39,7 @@
 <div class="btn" id="bL">◀</div>
 <div class="btn" id="bR">▶</div>
 <div class="btn" id="bD">DRIFT</div>
+<div class="btn" id="bI">ITEM</div>
 <button id="bNew">Neue Strecke</button>
 <div id="result" hidden></div>
 <script src="game.js"></script>
