@@ -2,7 +2,7 @@
 /* Fresh Kart v0.0.3 – Mode-7-Prototyp
    Prozedurale Strecke, 6 Kart-Rennen, Items, Boost-Pads, Rampen, Kisten. */
 (() => {
-const VERSION = '0.0.6';
+const VERSION = '0.0.7';
 
 /* ================= Konfiguration ================= */
 const W = 216;                 // interne Renderbreite (Pixel-Look)
@@ -149,7 +149,7 @@ function validate(pts, minR) {
     hardest = Math.min(hardest, r);
   }
   const frac = drift / n;
-  if (hardest < minR || hardest > minR + 30 || groups < Math.round(4 * TEX / 2048) || frac < (TEX > 4096 ? 0.05 : 0.1) || frac > 0.3) return false;
+  if (hardest < minR || hardest > minR + 30 || groups < (TEX > 2048 * 1.2 ? 3 : 4) || frac < (TEX > 2048 * 1.2 ? 0.02 : 0.1) || frac > 0.3) return false;
   // Abstand nicht benachbarter Teilstücke
   for (let i = 0; i < n; i += 3) for (let j = i + 1; j < n; j += 3) {
     const dd = Math.min(j - i, n - (j - i));
@@ -157,6 +157,26 @@ function validate(pts, minR) {
     if (Math.hypot(pts[i].x - pts[j].x, pts[i].y - pts[j].y) < ROAD_W * 1.7) return false;
   }
   return true;
+}
+
+// Große Strecken: wenige, weiche Grundharmonien (lange Geraden/Bögen) + einzelne Buchten/Landzungen als Haarnadeln.
+// Kein Zufallsrauschen pro Kontrollpunkt -> keine fransigen Ränder.
+function blobControls(rnd, sc) {
+  const M = 72, R = 760 * sc, ey = 0.62 + rnd() * 0.25, rot = rnd() * TAU;
+  const ph = [rnd() * TAU, rnd() * TAU, rnd() * TAU], am = [0.14 + rnd() * 0.16, 0.06 + rnd() * 0.12, 0.03 + rnd() * 0.07];
+  const dents = [], H = Math.round(1 + sc * 1.3);
+  for (let h = 0; h < H; h++) dents.push({ a: ((h + 0.15 + rnd() * 0.7) / H) * TAU, w: 0.09 + rnd() * 0.1, d: (rnd() < 0.65 ? -1 : 0.6) * (0.26 + rnd() * 0.26) });
+  const out = [], c = Math.cos(rot), s = Math.sin(rot);
+  for (let i = 0; i < M; i++) {
+    const a = (i / M) * TAU;
+    let r = 1;
+    for (let k = 0; k < 3; k++) r += am[k] * Math.cos((k + 2) * a + ph[k]);
+    for (const d of dents) { const da = wrap(a - d.a) / d.w; r += d.d * Math.exp(-da * da); }
+    r *= R;
+    const x = Math.cos(a) * r, y = Math.sin(a) * r * ey;
+    out.push({ x: x * c - y * s, y: x * s + y * c });
+  }
+  return out;
 }
 
 function makeTrack(seed, len, wid) {
@@ -167,11 +187,15 @@ function makeTrack(seed, len, wid) {
   let pts = null;
   for (let attempt = 0; attempt < 600 && !pts; attempt++) {
     const rnd = mulberry32(seed * 1013 + attempt * 7919);
-    const K = Math.round((13 + Math.floor(rnd() * 6)) * sc), R = 760 * sc, ctrl = [];
-    for (let i = 0; i < K; i++) {
-      const a = ((i + (rnd() - 0.5) * 0.6) / K) * TAU;
-      const r = R * (1 - amp + amp * rnd());
-      ctrl.push({ x: Math.cos(a) * r, y: Math.sin(a) * r });
+    let ctrl = [];
+    if (sc > 1.2) ctrl = blobControls(rnd, sc);
+    else {
+      const K = Math.round((13 + Math.floor(rnd() * 6)) * sc), R = 760 * sc;
+      for (let i = 0; i < K; i++) {
+        const a = ((i + (rnd() - 0.5) * 0.6) / K) * TAU;
+        const r = R * (1 - amp + amp * rnd());
+        ctrl.push({ x: Math.cos(a) * r, y: Math.sin(a) * r });
+      }
     }
     const cand = relax(splineFromControls(ctrl), minR, sc > 2);
     if (validate(cand, minR)) pts = cand;
@@ -586,12 +610,12 @@ function physics(k, dt) {
   const scrub = (air || k.spinT > 0) ? 1 : drifting ? 0.94 : 1 - 0.24 * Math.abs(k.steer) * Math.min(1, sp / 200);
   let mult = (k.boostT > 0 ? k.boostPow : 1) * (off ? 0.45 : 1) * scrub;
   if (k.catT > 0) mult *= 1.15;
-  if (k.slimeT > 0) mult *= 0.45;
+  if (k.slimeT > 0) mult *= 0.38;
   if (k.spinT > 0) mult *= 0.25;
   const cap = k.cap * mult;
   const fast = k.boostT > 0 || k.catT > 0;
   if (sp < cap) sp = Math.min(cap, sp + (fast ? 900 : 260) * dt);
-  else sp = Math.max(cap, sp - (off ? 500 : 200) * dt);
+  else sp = Math.max(cap, sp - (off ? 500 : k.slimeT > 0 ? 700 : 200) * dt);
   k.ang += k.steer * 2.3 * Math.min(1, sp / 120) * (drifting ? 1.55 : 1) * (air ? 0.3 : 1) * dt;
   const grip = drifting ? 1.8 : 10, f = 1 - Math.exp(-grip * dt);
   k.vx += (Math.cos(k.ang) * sp - k.vx) * f;
@@ -665,7 +689,7 @@ function useItem(k) {
     }
     case 'blue': {
       const rk = ranking(), target = rk[0] === k ? rk[1] : rk[0];
-      projs.push({ type: 'blue', x: fx0, y: fy0, ang: k.ang, speed: 470, chase: 280, turn: 6, idx: k.idx, target, life: 10, age: 0, owner: k });
+      projs.push({ type: 'blue', x: fx0, y: fy0, ang: k.ang, speed: 470, chase: 280, turn: 6, idx: k.idx, target, life: 45, age: 0, owner: k });
       break;
     }
     case 'cat': k.catT = 7.5; k.invT = Math.max(k.invT, 0.1); break;
@@ -684,6 +708,10 @@ function homing(p, dt) {
   const tg = p.target;
   if (tg && Math.hypot(tg.x - p.x, tg.y - p.y) < p.chase) { tx = tg.x; ty = tg.y; }
   else { const ti = (p.idx + 5) % N; tx = px[ti]; ty = py[ti]; }
+  if (p.type === 'blue' && tg) {   // Blauer Panzer holt Führende immer ein: je größer der Rückstand, desto schneller
+    const gap = ((tg.idx - p.idx + N) % N) * STEP;
+    if (gap < (N * STEP) / 2) p.speed = 470 + clamp((gap - 300) * 0.6, 0, 700);
+  }
   const want = Math.atan2(ty - p.y, tx - p.x);
   p.ang += clamp(wrap(want - p.ang), -p.turn * dt, p.turn * dt);
   p.x += Math.cos(p.ang) * p.speed * dt; p.y += Math.sin(p.ang) * p.speed * dt;
@@ -748,7 +776,7 @@ function updateDrops(dt) {
       if (d.type === 'banana') {
         if (k.catT > 0) { d.dead = true; break; }
         if (hit(k, 'banana')) { d.dead = true; break; }
-      } else if (k.catT <= 0) k.slimeT = 0.35;
+      } else if (k.catT <= 0) k.slimeT = 1.2;
     }
   }
   drops = drops.filter(d => !d.dead);
@@ -858,7 +886,7 @@ function aiControl(k) {
   // Kurventempo hängt am Skill: leichte CPU bremst früher, schwere traut sich mehr
   const limit = Math.max(110, (1.95 * L2) / Math.max(curv, 0.01)) * clamp(1 + (k.skill - 0.94) * 1.2, 0.8, 1.08);
   const delta = (player.lap * N + player.idx) - (k.lap * N + k.idx);
-  const D = DIFFS[raceDiff], rub = clamp(1 + (delta / N) * D.rubK, D.rubMin, D.rubMax);
+  const D = DIFFS[raceDiff], rub = clamp(1 + ((delta * STEP) / 5600) * D.rubK, D.rubMin, D.rubMax);   // Abstand in Weltmetern, nicht in Rundenbruchteilen (sonst wirkt es auf langen Strecken kaum)
   k.cap = Math.min(MAX_SPEED * k.skill * rub, limit);
   k.driftHeld = !!D.drift && k.speed > 150 && Math.abs(k.steerCmd) > 0.95;
 }

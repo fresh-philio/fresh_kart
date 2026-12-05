@@ -1,4 +1,4 @@
-const CACHE = 'fresh-kart-v0.0.6';
+const CACHE = 'fresh-kart-v0.0.7';
 const FILES = ['./', 'index.html', 'game.js', 'manifest.json', 'icon-192.png', 'icon-512.png', 'logo.png'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));
