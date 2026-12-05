@@ -41,6 +41,23 @@
   .panel ul.saved li{display:flex;gap:8px;align-items:center;line-height:1.2}
   .panel ul.saved span{flex:1;text-align:left}
   .panel ul.saved button{flex:0 0 auto;padding:8px 12px}
+
+  #home{position:fixed;inset:0;z-index:6;display:flex;background:rgba(8,10,24,.6);padding:14px;overflow-y:auto;touch-action:pan-y}
+  #home[hidden],#loading[hidden]{display:none}
+  #home .panel{position:static;transform:none;max-height:none;overflow:visible;width:min(92vw,360px);margin:auto;background:rgba(16,16,24,.9)}
+  #home .col button{padding:15px 10px;font-size:16px}
+  #home ol{margin:0 0 10px}
+  .seg{display:flex;gap:6px}
+  .seg button{padding:11px 4px}
+  .seg button:not(.sel){background:#262638;color:#fff;border:2px solid #444}
+  #loading{position:fixed;inset:0;z-index:9;display:flex;align-items:center;justify-content:center;background:rgba(8,10,24,.82);color:#ffe14d;font:bold 18px ui-monospace,monospace;text-align:center;padding:20px}
+  body.in-menu .btn,body.in-menu #bNew{display:none}
+  #logoBox{margin:0 0 16px;min-height:70px}
+  .logoimg{display:block;max-width:100%;max-height:200px;margin:0 auto}
+  .flogo{text-align:center}
+  .flogo canvas{width:80px;height:60px;image-rendering:pixelated;display:block;margin:0 auto 4px}
+  .fl1{font:900 52px/0.95 ui-monospace,Menlo,Consolas,monospace;color:#ffe14d;text-shadow:3px 3px 0 #c0281c,6px 6px 0 #000;transform:skewX(-8deg);letter-spacing:2px}
+  .fl2{font:900 52px/0.95 ui-monospace,Menlo,Consolas,monospace;color:#fff;text-shadow:3px 3px 0 #1e6fd6,6px 6px 0 #000;transform:skewX(-8deg);letter-spacing:8px}
 </style>
 </head>
 <body>
@@ -52,6 +69,8 @@
 <button id="bNew">Neue Strecke</button>
 <div id="result" class="panel" hidden></div>
 <div id="menu" class="panel" hidden></div>
+<div id="home" hidden></div>
+<div id="loading" hidden>Strecke wird erstellt …</div>
 <script src="game.js"></script>
 </body>
 </html>

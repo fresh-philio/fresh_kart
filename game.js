@@ -2,7 +2,7 @@
 /* Fresh Kart v0.0.3 – Mode-7-Prototyp
    Prozedurale Strecke, 6 Kart-Rennen, Items, Boost-Pads, Rampen, Kisten. */
 (() => {
-const VERSION = '0.0.4';
+const VERSION = '0.0.5';
 
 /* ================= Konfiguration ================= */
 const W = 216;                 // interne Renderbreite (Pixel-Look)
@@ -10,8 +10,10 @@ let H = 384, HOR = 129;        // Höhe + Horizontzeile, werden in layout() gese
 const F = 120;                 // Brennweite
 const CAM_H = 110;             // Kamerahöhe
 const CAM_BACK = 95;           // Kamera-Abstand hinter dem Kart
-const TEX = 2048;              // Streckentextur (Welt = Textur-Pixel)
-const ROAD_W = 120;
+let TEX = 2048;                // Streckentextur (Welt = Textur-Pixel), je nach Streckenlänge
+let ROAD_W = 120;              // je nach Streckenbreite
+const LEN_TEX = [2048, 3072, 4096], WID_W = [120, 150, 185];
+const LEN_NAMES = ['Kurz', 'Mittel', 'Lang'], WID_NAMES = ['Schmal', 'Normal', 'Breit'], DIFF_NAMES = ['Leicht', 'Mittel', 'Schwer'];
 const STEP = 14;               // Abstand der Spline-Punkte
 const LAPS = 3;
 const MAX_SPEED = 270;
@@ -29,6 +31,23 @@ const WEIGHTS = {            // banana, slime, green, red, blue, rocket, glove, 
   back:  [4, 4, 8, 16, 18, 20, 8, 22],
 };
 const AUTO = /[?&]auto/.test(location.search); // Autopilot zum Zuschauen/Testen
+
+// CPU-Schwierigkeit: Grundtempo, Gummiband (Aufholen/Bremsen), Item-Reaktionszeit
+const DIFFS = [
+  { skill: [0.60, 0.69], rubK: 0.25, rubMin: 0.95, rubMax: 1.04, itemDelay: [2.5, 5], drift: false },
+  { skill: [0.90, 0.98], rubK: 0.40, rubMin: 0.93, rubMax: 1.07, itemDelay: [1, 3], drift: false },
+  { skill: [0.97, 1.04], rubK: 0.70, rubMin: 0.97, rubMax: 1.14, itemDelay: [0.5, 1.5], drift: false },
+];
+const SET_KEY = 'freshkart.settings';
+const settings = { name: 'Spieler', diff: 1, len: 1, wid: 1 };
+function loadSettings() {
+  try {
+    const o = JSON.parse(localStorage.getItem(SET_KEY) || '{}');
+    if (typeof o.name === 'string' && o.name.trim()) settings.name = o.name.trim().slice(0, 12);
+    for (const k of ['diff', 'len', 'wid']) if ([0, 1, 2].includes(o[k])) settings[k] = o[k];
+  } catch (_) {}
+}
+function saveSettings() { try { localStorage.setItem(SET_KEY, JSON.stringify(settings)); } catch (_) {} }
 
 const TAU = Math.PI * 2;
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -86,8 +105,8 @@ function resample(dense) {
 }
 
 // glättet Knicks lokal, bis kein Radius mehr unter ~96 liegt
-function relax(pts) {
-  const minTurn = (2 * STEP) / 96;
+function relax(pts, minR) {
+  const minTurn = (2 * STEP) / (minR + 8);
   for (let round = 0; round < 40; round++) {
     let any = false;
     for (let pass = 0; pass < 12; pass++) {
@@ -111,7 +130,7 @@ function relax(pts) {
   return pts;
 }
 
-function validate(pts) {
+function validate(pts, minR) {
   const n = pts.length;
   // Bounding Box
   let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
@@ -127,7 +146,7 @@ function validate(pts) {
     hardest = Math.min(hardest, r);
   }
   const frac = drift / n;
-  if (hardest < 88 || hardest > 118 || groups < 4 || frac < 0.1 || frac > 0.3) return false;
+  if (hardest < minR || hardest > minR + 30 || groups < Math.round(4 * TEX / 2048) || frac < 0.1 || frac > 0.3) return false;
   // Abstand nicht benachbarter Teilstücke
   for (let i = 0; i < n; i += 3) for (let j = i + 1; j < n; j += 3) {
     const dd = Math.min(j - i, n - (j - i));
@@ -137,23 +156,25 @@ function validate(pts) {
   return true;
 }
 
-function makeTrack(seed) {
+function makeTrack(seed, len, wid) {
+  TEX = LEN_TEX[len]; ROAD_W = WID_W[wid];
+  const sc = TEX / 2048, minR = Math.max(88, ROAD_W / 2 + 8);
   let pts = null;
   for (let attempt = 0; attempt < 600 && !pts; attempt++) {
     const rnd = mulberry32(seed * 1013 + attempt * 7919);
-    const K = 13 + Math.floor(rnd() * 6), R = 760, ctrl = [];
+    const K = Math.round((13 + Math.floor(rnd() * 6)) * sc), R = 760 * sc, ctrl = [];
     for (let i = 0; i < K; i++) {
       const a = ((i + (rnd() - 0.5) * 0.6) / K) * TAU;
       const r = R * (0.34 + 0.66 * rnd());
       ctrl.push({ x: Math.cos(a) * r, y: Math.sin(a) * r });
     }
-    const cand = relax(splineFromControls(ctrl));
-    if (validate(cand)) pts = cand;
+    const cand = relax(splineFromControls(ctrl), minR);
+    if (validate(cand, minR)) pts = cand;
   }
   const pts_ok = !!pts;
   if (!pts) { // Fallback: Ellipse
     const ctrl = [];
-    for (let i = 0; i < 12; i++) ctrl.push({ x: Math.cos((i / 12) * TAU) * 740, y: Math.sin((i / 12) * TAU) * 480 });
+    for (let i = 0; i < 12; i++) ctrl.push({ x: Math.cos((i / 12) * TAU) * 740 * sc, y: Math.sin((i / 12) * TAU) * 480 * sc });
     pts = splineFromControls(ctrl);
   }
   // zentrieren
@@ -175,7 +196,7 @@ function makeTrack(seed) {
     const u = 0.5 + 0.25 * Math.sin((i * TAU * 3) / N + p1) + 0.25 * Math.sin((i * TAU * 7) / N + p2);
     hw[i] = (ROAD_W / 2) * (0.72 + 0.28 * u);
   }
-  const track = { seed, N, px, py, ang, nx, ny, hw, fallback: !pts_ok };
+  const track = { seed, len, wid, N, px, py, ang, nx, ny, hw, fallback: !pts_ok };
   placeObjects(track);
   buildTexture(track);
   placeTrees(track);
@@ -207,15 +228,16 @@ function placeObjects(t) {
   t.boxes = []; t.crates = []; t.pads = []; t.ramps = [];
   const crate = (i, lat) => { const p = at(i, lat); t.crates.push({ x: p.x, y: p.y, idx: i, lat, alive: true, t: 0 }); };
 
+  const sc = TEX / 2048, nRows = Math.round(5 * sc), nRamps = Math.round(3 * sc), nPads = Math.round(7 * sc), nCrates = Math.round(4 * sc);
   // Item-Reihen (3 Boxen quer)
-  for (let k = 0; k < 5; k++) {
-    const i = spot(Math.round(N * (0.1 + k * 0.17 + rnd() * 0.04)), 2, 8);
+  for (let k = 0; k < nRows; k++) {
+    const i = spot(Math.round(N * (0.1 + (k * 0.17 * 5) / nRows + rnd() * 0.04)), 2, 8);
     if (i < 0) continue;
     for (const f of [-0.5, 0, 0.5]) { const p = at(i, f * hw[i]); t.boxes.push({ x: p.x, y: p.y, idx: i, alive: true, t: 0 }); }
   }
   // Rampen mit Kistenwand dahinter (drüberspringen oder ausweichen)
-  for (let k = 0; k < 3; k++) {
-    const i = spot(Math.round(N * (0.2 + k * 0.28 + rnd() * 0.05)), 4, 12);
+  for (let k = 0; k < nRamps; k++) {
+    const i = spot(Math.round(N * (0.2 + (k * 0.28 * 3) / nRamps + rnd() * 0.05)), 4, 12);
     if (i < 0) continue;
     const lat = (rnd() - 0.5) * 0.3 * hw[i], p = at(i, lat);
     t.ramps.push({ x: p.x, y: p.y, ang: ang[i], len: 70, wid: 74 });
@@ -223,15 +245,15 @@ function placeObjects(t) {
     if (!banned(j) && straight(j, 2)) { used.push(j); crate(j, lat - 15); crate(j, lat + 15); }
   }
   // Boost-Pads
-  for (let k = 0; k < 7; k++) {
+  for (let k = 0; k < nPads; k++) {
     const type = k % 3 === 2 ? 'blue' : 'yellow', len = type === 'blue' ? 100 : 64;
-    const i = spot(Math.round(N * (k / 7 + rnd() * 0.04)), Math.ceil(len / STEP / 2) + 1, 7, 16);
+    const i = spot(Math.round(N * (k / nPads + rnd() * 0.04)), Math.ceil(len / STEP / 2) + 1, 7, 16);
     if (i < 0) continue;
     const p = at(i, (rnd() - 0.5) * 0.7 * hw[i]);
     t.pads.push({ x: p.x, y: p.y, ang: ang[i], len, wid: type === 'blue' ? 66 : 56, type });
   }
   // Kisten an einer Seite
-  for (let k = 0; k < 4; k++) {
+  for (let k = 0; k < nCrates; k++) {
     const i = spot(Math.round(N * rnd()), 2, 6);
     if (i < 0) continue;
     const s = rnd() < 0.5 ? -1 : 1;
@@ -305,11 +327,13 @@ function buildTexture(t) {
   g.restore();
   const id = g.getImageData(0, 0, TEX, TEX);
   t.tex32 = new Uint32Array(id.data.buffer);
+  c.width = c.height = 0;   // Canvas-Speicher sofort freigeben
 }
 
 function placeTrees(t) {
   const rnd = mulberry32(t.seed * 31 + 7), trees = [];
-  for (let tries = 0; tries < 900 && trees.length < 170; tries++) {
+  const cap = Math.round(170 * (TEX / 2048) ** 2), maxTries = Math.round((cap * 900) / 170);
+  for (let tries = 0; tries < maxTries && trees.length < cap; tries++) {
     const i = Math.floor(rnd() * t.N), side = rnd() < 0.5 ? -1 : 1;
     const off = ROAD_W / 2 + 75 + rnd() * 280;
     const x = t.px[i] + t.nx[i] * side * off, y = t.py[i] + t.ny[i] * side * off;
@@ -322,8 +346,9 @@ function placeTrees(t) {
   t.trees = trees;
 }
 
-const MS = 28 / 900;
+let MS = 28 / 900;
 function buildMini(t) {
+  MS = 28 / ((900 * TEX) / 2048);
   const c = document.createElement('canvas'); c.width = c.height = 64;
   const g = c.getContext('2d');
   g.fillStyle = 'rgba(0,0,0,.4)'; g.fillRect(0, 0, 64, 64);
@@ -452,16 +477,19 @@ function tintedKart(k) {
 /* ================= Spielzustand ================= */
 let track = null, karts = [], player = null;
 let projs = [], drops = [], fx = [];
-let state = 'countdown', cdTime = 3.2, raceTime = 0, simTime = 0, paused = false;
+let state = 'countdown', cdTime = 3.2, raceTime = 0, simTime = 0, paused = false, demo = false, mode = 'menu', raceDiff = 1;
 const cam = { x: 0, y: 0, ang: 0 };
 const input = { left: false, right: false, drift: false, itemTap: false };
 const stats = { use: {}, hits: 0, jumps: 0, crates: 0, pads: 0, boxes: 0 };
 
-function startRace(seed) {
+function startRace(seed, o = {}) {
   seed = seed | 0 || 1;
-  if (!track || track.seed !== seed) track = makeTrack(seed);
-  history.replaceState(null, '', '#' + seed);
-  const N = track.N, rnd = mulberry32(seed + 99);
+  const len = o.len ?? settings.len, wid = o.wid ?? settings.wid;
+  demo = !!o.demo;
+  if (!track || track.seed !== seed || track.len !== len || track.wid !== wid) { track = null; track = makeTrack(seed, len, wid); }
+  raceDiff = o.diff ?? settings.diff;
+  try { history.replaceState(null, '', demo || mode === 'gp' ? location.pathname + location.search : '#' + codeOf(track)); } catch (_) {}
+  const N = track.N, rnd = mulberry32(seed + 99), D = DIFFS[raceDiff];
   projs = []; drops = []; fx = [];
   for (const b of track.boxes) { b.alive = true; b.t = 0; }
   for (const c of track.crates) { c.alive = true; c.t = 0; }
@@ -481,17 +509,18 @@ function startRace(seed) {
       driftHeld: false, drifting: false, wasDrift: false, driftT: 0, boostT: 0, boostPow: 1.3, dist: 0,
       z: 0, vz: 0, rampCd: 0, invT: 0, catT: 0, spinT: 0, spinPh: 0, slimeT: 0, kvx: 0, kvy: 0,
       item: null, itemRoll: 0, itemWait: 0, itemDelay: 2,
-      skill: 0.9 + rnd() * 0.08, lane: (rnd() - 0.5) * 50, ph: rnd() * 6,
+      skill: D.skill[0] + rnd() * (D.skill[1] - D.skill[0]), lane: (rnd() - 0.5) * 50, ph: rnd() * 6,
     };
     karts.push(k);
   }
   karts.sort((a, b) => a.id - b.id);
   player = karts[0];
-  state = 'countdown'; cdTime = 3.2; raceTime = 0; simTime = 0;
+  state = demo ? 'race' : 'countdown'; cdTime = demo ? 0 : 3.2; raceTime = 0; simTime = 0;
   cam.ang = player.ang;
   cam.x = player.x - Math.cos(cam.ang) * CAM_BACK; cam.y = player.y - Math.sin(cam.ang) * CAM_BACK;
   document.getElementById('result').hidden = true;
   paused = false; menuEl.hidden = true;
+  if (!demo) { homeEl.hidden = true; document.body.classList.remove('in-menu'); }
 }
 
 /* ================= Physik ================= */
@@ -740,7 +769,7 @@ function updateWorld(dt) {
 function tickItem(k, dt) {
   if (k.itemRoll > 0) {
     k.itemRoll -= dt;
-    if (k.itemRoll <= 0) { k.item = pickItem(k.place); k.itemWait = 0; k.itemDelay = 1 + Math.random() * 2; }
+    if (k.itemRoll <= 0) { k.item = pickItem(k.place); k.itemWait = 0; const D = DIFFS[raceDiff]; k.itemDelay = D.itemDelay[0] + Math.random() * (D.itemDelay[1] - D.itemDelay[0]); }
   }
 }
 
@@ -799,11 +828,12 @@ function aiControl(k) {
   k.steerCmd = clamp(diff * 2.6 + Math.sin(simTime * 1.7 + k.ph * 3) * 0.05, -1, 1);
   const curv = Math.abs(wrap(ang[(k.idx + look * 2) % N] - ang[k.idx]));
   const L2 = 2 * look * STEP;
-  const limit = Math.max(110, (1.95 * L2) / Math.max(curv, 0.01));
+  // Kurventempo hängt am Skill: leichte CPU bremst früher, schwere traut sich mehr
+  const limit = Math.max(110, (1.95 * L2) / Math.max(curv, 0.01)) * clamp(1 + (k.skill - 0.94) * 1.2, 0.8, 1.08);
   const delta = (player.lap * N + player.idx) - (k.lap * N + k.idx);
-  const rub = clamp(1 + (delta / N) * 0.4, 0.93, 1.07);
+  const D = DIFFS[raceDiff], rub = clamp(1 + (delta / N) * D.rubK, D.rubMin, D.rubMax);
   k.cap = Math.min(MAX_SPEED * k.skill * rub, limit);
-  k.driftHeld = false;
+  k.driftHeld = !!D.drift && k.speed > 150 && Math.abs(k.steerCmd) > 0.95;
 }
 
 function playerControl(k) {
@@ -851,7 +881,7 @@ function update(dt) {
     raceTime += dt;
     ranking().forEach((k, i) => { k.place = i + 1; });
     for (const k of karts) {
-      if (k.isP && !AUTO && state === 'race') {
+      if (k.isP && !AUTO && !demo && state === 'race') {
         playerControl(k);
         if (input.itemTap) { input.itemTap = false; useItem(k); }
       } else { aiControl(k); aiItems(k, dt); }
@@ -862,7 +892,7 @@ function update(dt) {
     updateWorld(dt);
     updateProjs(dt);
     updateDrops(dt);
-    if (state === 'race' && player.finished) { state = 'finished'; showResult(); }
+    if (state === 'race' && player.finished) { state = 'finished'; if (demo) nextDemo(); else showResult(); }
   }
   // Kamera
   cam.ang += wrap(player.ang - cam.ang) * Math.min(1, dt * 5);
@@ -870,86 +900,242 @@ function update(dt) {
   cam.y = player.y - Math.sin(cam.ang) * CAM_BACK;
 }
 
+function nextDemo() { startRace(1 + Math.floor(Math.random() * 99999), { demo: true, len: 0, wid: 1 }); }
+function again() { launch(() => startRace(track.seed, { len: track.len, wid: track.wid })); }
+function newTrack() { if (mode === 'gp') return; mode = 'quick'; launch(() => startRace(1 + Math.floor(Math.random() * 99999))); }
+function esc(s) { return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+const loadEl = document.getElementById('loading');
+function launch(fn) {
+  loadEl.hidden = false;
+  requestAnimationFrame(() => setTimeout(() => { try { fn(); } finally { loadEl.hidden = true; } }, 30));
+}
+
+/* ================= Strecken-Codes & Speicher ================= */
+const SAVE_KEY = 'freshkart.saved';
+const PAUSE = { x: 96, y: 54, w: 24, h: 22 };
+const menuEl = document.getElementById('menu');
+const homeEl = document.getElementById('home');
+function codeOf(t) { return t.seed + '-' + 'KML'[t.len] + 'SNB'[t.wid]; }
+function parseCode(str) {
+  const m = /^\s*#?(\d{1,9})(?:\s*-\s*([KML])([SNB]))?\s*$/i.exec(str || '');
+  if (!m || !(parseInt(m[1], 10) > 0)) return null;
+  return {
+    seed: parseInt(m[1], 10),
+    len: m[2] ? 'KML'.indexOf(m[2].toUpperCase()) : settings.len,
+    wid: m[3] ? 'SNB'.indexOf(m[3].toUpperCase()) : settings.wid,
+  };
+}
+function loadSaved() {
+  try {
+    const a = JSON.parse(localStorage.getItem(SAVE_KEY) || '[]');
+    return Array.isArray(a) ? a.filter(s => s && s.seed > 0).map(s => ({ ...s, len: s.len ?? 0, wid: s.wid ?? 0 })) : [];
+  } catch (_) { return []; }
+}
+function storeSaved(a) { try { localStorage.setItem(SAVE_KEY, JSON.stringify(a)); } catch (_) {} }
+const same = (s, t) => s.seed === t.seed && s.len === t.len && s.wid === t.wid;
+function isSaved(t) { return loadSaved().some(s => same(s, t)); }
+function toggleSave(t, best) {
+  const a = loadSaved(), i = a.findIndex(s => same(s, t));
+  if (i >= 0) a.splice(i, 1); else a.unshift({ seed: t.seed, len: t.len, wid: t.wid, date: Date.now(), best: best || null });
+  storeSaved(a);
+}
+function deleteSaved(code) { const c = parseCode(code); if (c) storeSaved(loadSaved().filter(s => !same(s, c))); }
+function updateBest(t, time) {
+  const a = loadSaved(), s = a.find(x => same(x, t));
+  if (s && time && (!s.best || time < s.best)) { s.best = time; storeSaved(a); }
+}
+function savedHtml() {
+  const saved = loadSaved();
+  if (!saved.length) return '<p class="mut">Noch keine gespeichert.</p>';
+  let h = '<ul class="saved">';
+  for (const s of saved) {
+    const c = codeOf(s);
+    h += `<li><span>#${c}${s.best ? ' · ' + fmt(s.best) : ''}</span><button data-a="load" data-k="${c}">Fahren</button><button class="alt" data-a="del" data-k="${c}">✕</button></li>`;
+  }
+  return h + '</ul>';
+}
+
+/* ================= Ergebnis ================= */
 function showResult() {
-  const r = ranking(), place = r.indexOf(player) + 1;
-  updateBest(track.seed, player.finishTime);
-  const el = document.getElementById('result');
+  const r = ranking(), place = r.indexOf(player) + 1, el = document.getElementById('result');
+  if (mode === 'gp') return showGpResult(r, place, el);
+  updateBest(track, player.finishTime);
   const draw = () => {
     let h = `<h2>${place === 1 ? '🏆 Platz 1!' : 'Platz ' + place}</h2><ol>`;
-    r.forEach(k => { h += `<li class="${k.isP ? 'me' : ''}">${NAMES[k.id]}${k.finished ? ' · ' + fmt(k.finishTime) : ''}</li>`; });
+    r.forEach(k => { h += `<li class="${k.isP ? 'me' : ''}">${esc(NAMES[k.id])}${k.finished ? ' · ' + fmt(k.finishTime) : ''}</li>`; });
     h += `</ol><div class="row"><button id="rAgain">Nochmal</button><button id="rNew">Neue Strecke</button></div>
-      <div class="row" style="margin-top:10px"><button class="alt" id="rSave">${isSaved(track.seed) ? '★ Strecke gespeichert' : '☆ Strecke speichern'} (#${track.seed})</button></div>`;
+      <div class="row" style="margin-top:10px"><button class="alt" id="rSave">${isSaved(track) ? '★ Strecke gespeichert' : '☆ Strecke speichern'} (#${codeOf(track)})</button></div>
+      <div class="row" style="margin-top:10px"><button class="alt" id="rHome">Hauptmenü</button></div>`;
     el.innerHTML = h;
-    document.getElementById('rAgain').onclick = () => startRace(track.seed);
+    document.getElementById('rAgain').onclick = again;
     document.getElementById('rNew').onclick = newTrack;
-    document.getElementById('rSave').onclick = () => { toggleSave(track.seed, player.finishTime); draw(); };
+    document.getElementById('rSave').onclick = () => { toggleSave(track, player.finishTime); draw(); };
+    document.getElementById('rHome').onclick = () => showHome();
   };
   draw(); el.hidden = false;
 }
 
-function newTrack() { startRace(1 + Math.floor(Math.random() * 99999)); }
+/* ================= Grand Prix ================= */
+const GP_COURSES = [{ seed: 101, name: 'Wiesenring' }, { seed: 202, name: 'Kistenkurve' }, { seed: 303, name: 'Schleimpfad' }];
+const GP_POINTS = [10, 8, 6, 4, 2, 1];
+let gp = null;
+function startGP() {
+  mode = 'gp'; gp = { i: 0, pts: [0, 0, 0, 0, 0, 0], sum: [0, 0, 0, 0, 0, 0] };
+  launch(() => startRace(GP_COURSES[0].seed));
+}
+function gpStandings() {
+  return karts.slice().sort((a, b) => (gp.pts[b.id] - gp.pts[a.id]) || (gp.sum[a.id] - gp.sum[b.id]) || (a.id - b.id));
+}
+function showGpResult(r, place, el) {
+  const ok = place <= 3, cur = gp.i, n = GP_COURSES.length, last = cur === n - 1;
+  if (ok) r.forEach((k, idx) => { gp.pts[k.id] += GP_POINTS[idx]; gp.sum[k.id] += idx + 1; });
+  const list = (arr, fn) => '<ol>' + arr.map(fn).join('') + '</ol>';
+  const medal = i => ['🥇', '🥈', '🥉'][i] || '';
+  const raceList = list(r, (k, i) => `<li class="${k.isP ? 'me' : ''}">${esc(NAMES[k.id])}${k.finished ? ' · ' + fmt(k.finishTime) : ''}${ok ? ' <b>+' + GP_POINTS[i] + '</b>' : ''}</li>`);
+  const st = gpStandings();
+  const total = list(st, (k, i) => `<li class="${k.isP ? 'me' : ''}">${medal(i)} ${esc(NAMES[k.id])} · ${gp.pts[k.id]} P.</li>`);
+  let h;
+  if (!ok) {
+    h = `<h2>Platz ${place} – ausgeschieden</h2><p class="mut">Im Grand Prix musst du jedes Rennen in den Top 3 beenden.</p>${raceList}
+      <div class="col"><button id="gA">Rennen wiederholen</button><button class="alt" id="gQ">Grand Prix abbrechen</button></div>`;
+  } else if (!last) {
+    h = `<h2>Platz ${place} · Kurs ${cur + 1}/${n}</h2>${raceList}<h3>Gesamtwertung</h3>${total}
+      <div class="col"><button id="gN">Weiter: ${esc(GP_COURSES[cur + 1].name)}</button><button class="alt" id="gQ">Grand Prix abbrechen</button></div>`;
+  } else {
+    const fr = st.indexOf(player) + 1;
+    const title = fr === 1 ? '🏆 Grand-Prix-Sieger!' : fr <= 3 ? `${medal(fr - 1)} Platz ${fr} im Grand Prix` : `Platz ${fr} im Grand Prix`;
+    h = `<h2>${title}</h2><h3>Endergebnis</h3>${total}
+      <div class="col"><button id="gR">Neuer Grand Prix</button><button class="alt" id="gQ">Hauptmenü</button></div>`;
+  }
+  el.innerHTML = h; el.hidden = false;
+  const on = (id, fn) => { const b = document.getElementById(id); if (b) b.onclick = fn; };
+  on('gA', again); on('gQ', () => showHome()); on('gR', startGP);
+  on('gN', () => { gp.i++; launch(() => startRace(GP_COURSES[gp.i].seed)); });
+}
 
-/* ================= Menü & gespeicherte Strecken ================= */
-const SAVE_KEY = 'freshkart.saved';
-const PAUSE = { x: 96, y: 54, w: 24, h: 22 };
-const menuEl = document.getElementById('menu');
-function loadSaved() {
-  try { const a = JSON.parse(localStorage.getItem(SAVE_KEY) || '[]'); return Array.isArray(a) ? a.filter(s => s && s.seed > 0) : []; } catch (_) { return []; }
-}
-function storeSaved(a) { try { localStorage.setItem(SAVE_KEY, JSON.stringify(a)); } catch (_) {} }
-function isSaved(seed) { return loadSaved().some(s => s.seed === seed); }
-function toggleSave(seed, best) {
-  const a = loadSaved(), i = a.findIndex(s => s.seed === seed);
-  if (i >= 0) a.splice(i, 1); else a.unshift({ seed, date: Date.now(), best: best || null });
-  storeSaved(a);
-}
-function deleteSaved(seed) { storeSaved(loadSaved().filter(s => s.seed !== seed)); }
-function updateBest(seed, t) {
-  const a = loadSaved(), s = a.find(x => x.seed === seed);
-  if (s && t && (!s.best || t < s.best)) { s.best = t; storeSaved(a); }
-}
+/* ================= Pause-Menü ================= */
 function openMenu() {
-  if (state === 'finished' || paused) return;
+  if (demo || state === 'finished' || paused) return;
   paused = true; input.left = input.right = input.drift = false;
   renderMenu(); menuEl.hidden = false;
 }
 function closeMenu() { paused = false; menuEl.hidden = true; }
 function renderMenu() {
-  const saved = loadSaved(), me = isSaved(track.seed);
+  const inGp = mode === 'gp';
   let h = `<h2>Pause</h2><div class="col">
     <button data-a="resume">Weiter</button>
-    <button class="alt" data-a="restart">Neustart (#${track.seed})</button>
-    <button class="alt" data-a="new">Neue Strecke</button>
-    <button class="alt" data-a="save">${me ? '★ Gespeichert – entfernen' : '☆ Strecke speichern'}</button></div>
-    <h3>Strecke per Code</h3>
-    <div class="row"><input id="seedIn" type="number" inputmode="numeric" min="1" max="999999999" placeholder="Code, z.B. 4711"><button data-a="go">Los</button></div>
-    <h3>Gespeicherte Strecken</h3>`;
-  if (!saved.length) h += '<p class="mut">Noch keine gespeichert.</p>';
-  else {
-    h += '<ul class="saved">';
-    for (const s of saved) h += `<li><span>#${s.seed}${s.best ? ' · ' + fmt(s.best) : ''}</span><button data-a="load" data-s="${s.seed}">Fahren</button><button class="alt" data-a="del" data-s="${s.seed}">✕</button></li>`;
-    h += '</ul>';
-  }
+    <button class="alt" data-a="restart">${inGp ? 'Rennen neu starten' : 'Neustart (#' + codeOf(track) + ')'}</button>`;
+  if (!inGp) h += `<button class="alt" data-a="new">Neue Strecke</button>
+    <button class="alt" data-a="save">${isSaved(track) ? '★ Gespeichert – entfernen' : '☆ Strecke speichern'}</button>`;
+  h += `<button class="alt" data-a="home">${inGp ? 'Grand Prix abbrechen' : 'Hauptmenü'}</button></div>`;
+  if (!inGp) h += `<h3>Strecke per Code</h3>
+    <div class="row"><input id="seedIn" type="text" inputmode="text" maxlength="14" placeholder="z.B. 4711 oder 4711-MN"><button data-a="go">Los</button></div>
+    <h3>Gespeicherte Strecken</h3>${savedHtml()}`;
   menuEl.innerHTML = h + `<p class="mut">Fresh Kart v${VERSION}</p>`;
 }
 menuEl.addEventListener('click', e => {
   const b = e.target.closest('button[data-a]');
   if (!b) return;
-  const a = b.dataset.a, s = parseInt(b.dataset.s, 10);
+  const a = b.dataset.a;
   if (a === 'resume') closeMenu();
-  else if (a === 'restart') startRace(track.seed);
+  else if (a === 'restart') again();
   else if (a === 'new') newTrack();
-  else if (a === 'save') { toggleSave(track.seed); renderMenu(); }
-  else if (a === 'load') startRace(s);
-  else if (a === 'del') { deleteSaved(s); renderMenu(); }
-  else if (a === 'go') { const v = parseInt(document.getElementById('seedIn').value, 10); if (v > 0) startRace(v); }
+  else if (a === 'save') { toggleSave(track); renderMenu(); }
+  else if (a === 'home') showHome();
+  else if (a === 'del') { deleteSaved(b.dataset.k); renderMenu(); }
+  else if (a === 'load' || a === 'go') {
+    const c = parseCode(a === 'go' ? document.getElementById('seedIn').value : b.dataset.k);
+    if (c) { mode = 'quick'; launch(() => startRace(c.seed, c)); }
+  }
 });
 canvas.addEventListener('pointerdown', e => {
-  if (paused || state === 'finished') return;
+  if (paused || demo || mode === 'menu' || state === 'finished') return;
   const r = canvas.getBoundingClientRect(), x = ((e.clientX - r.left) / r.width) * W, y = ((e.clientY - r.top) / r.height) * H;
   if (x > PAUSE.x - 6 && x < PAUSE.x + PAUSE.w + 6 && y > PAUSE.y - 6 && y < PAUSE.y + PAUSE.h + 6) { e.preventDefault(); openMenu(); }
 });
 document.addEventListener('visibilitychange', () => { if (document.hidden) openMenu(); });
+
+/* ================= Hauptmenü ================= */
+let homeScreen = 'home', logoState = null;
+function seg(key, names) {
+  return '<div class="seg">' + names.map((n, i) => `<button class="${settings[key] === i ? 'sel' : ''}" data-a="set" data-k="${key}" data-v="${i}">${n}</button>`).join('') + '</div>';
+}
+function mountLogo() {
+  const box = document.getElementById('logoBox');
+  if (!box) return;
+  const fallback = () => {
+    logoState = 'fail';
+    box.innerHTML = '<div class="flogo"><canvas id="logoKart" width="16" height="12"></canvas><div class="fl1">FRESH</div><div class="fl2">KART</div></div>';
+    document.getElementById('logoKart').getContext('2d').drawImage(kartSprite(0), 0, 0);
+  };
+  if (logoState === 'fail') return fallback();
+  const img = new Image();
+  img.className = 'logoimg'; img.alt = 'Fresh Kart';
+  img.onload = () => { logoState = 'ok'; box.innerHTML = ''; box.appendChild(img); };
+  img.onerror = fallback;
+  img.src = 'logo.png';
+}
+function renderHome() {
+  let h = '';
+  if (homeScreen === 'home') {
+    h = `<div id="logoBox"></div><div class="col">
+      <button data-a="quick">▶ Schnelles Spiel</button>
+      <button data-a="gpinfo">🏆 Grand Prix</button>
+      <button class="alt" data-a="tracks">★ Eigene Strecken</button>
+      <button class="alt" data-a="settings">⚙ Einstellungen</button></div>
+      <p class="mut">${esc(settings.name)} · CPU ${DIFF_NAMES[settings.diff]} · ${LEN_NAMES[settings.len]} · ${WID_NAMES[settings.wid]}</p>
+      <p class="mut">Fresh Kart v${VERSION}</p>`;
+  } else if (homeScreen === 'settings') {
+    h = `<h2>Einstellungen</h2>
+      <h3>Spielername</h3><div class="row"><input id="nameIn" type="text" maxlength="12" value="${esc(settings.name)}" placeholder="Spieler"></div>
+      <h3>CPU-Schwierigkeit</h3>${seg('diff', DIFF_NAMES)}
+      <h3>Streckenlänge</h3>${seg('len', LEN_NAMES)}
+      <h3>Streckenbreite</h3>${seg('wid', WID_NAMES)}
+      <p class="mut">Länge und Breite gelten für neue Strecken. „Lang“ braucht mehr Speicher und Ladezeit.</p>
+      <div class="col"><button class="alt" data-a="back">Zurück</button></div>`;
+  } else if (homeScreen === 'gp') {
+    h = `<h2>Grand Prix</h2>
+      <p class="mut" style="text-align:left">${GP_COURSES.length} feste Kurse. Beende jedes Rennen in den Top 3, sonst bist du raus. Punkte: ${GP_POINTS.join(' / ')}. Am Ende gibt es die Gesamtwertung.</p>
+      <ol>${GP_COURSES.map(c => `<li>${esc(c.name)}</li>`).join('')}</ol>
+      <p class="mut">CPU ${DIFF_NAMES[settings.diff]} · ${LEN_NAMES[settings.len]} · ${WID_NAMES[settings.wid]}</p>
+      <div class="col"><button data-a="gpstart">Start</button><button class="alt" data-a="back">Zurück</button></div>`;
+  } else {
+    h = `<h2>Eigene Strecken</h2><h3>Strecke per Code</h3>
+      <div class="row"><input id="seedIn" type="text" maxlength="14" placeholder="z.B. 4711 oder 4711-MN"><button data-a="go">Los</button></div>
+      <h3>Gespeichert</h3>${savedHtml()}
+      <div class="col" style="margin-top:12px"><button class="alt" data-a="back">Zurück</button></div>`;
+  }
+  homeEl.innerHTML = '<div class="panel">' + h + '</div>';
+  if (homeScreen === 'home') mountLogo();
+}
+function showHome(screen) {
+  mode = 'menu'; paused = false; menuEl.hidden = true; gp = null;
+  document.getElementById('result').hidden = true;
+  document.body.classList.add('in-menu');
+  if (!demo) nextDemo();
+  homeScreen = screen || 'home'; renderHome(); homeEl.hidden = false;
+}
+homeEl.addEventListener('click', e => {
+  const b = e.target.closest('button[data-a]');
+  if (!b) return;
+  const a = b.dataset.a;
+  if (a === 'quick') { mode = 'quick'; launch(() => startRace(1 + Math.floor(Math.random() * 99999))); }
+  else if (a === 'gpinfo') { homeScreen = 'gp'; renderHome(); }
+  else if (a === 'tracks' || a === 'settings') { homeScreen = a; renderHome(); }
+  else if (a === 'back') { homeScreen = 'home'; renderHome(); }
+  else if (a === 'set') { settings[b.dataset.k] = parseInt(b.dataset.v, 10); saveSettings(); renderHome(); }
+  else if (a === 'gpstart') startGP();
+  else if (a === 'del') { deleteSaved(b.dataset.k); renderHome(); }
+  else if (a === 'load' || a === 'go') {
+    const c = parseCode(a === 'go' ? document.getElementById('seedIn').value : b.dataset.k);
+    if (c) { mode = 'quick'; launch(() => startRace(c.seed, c)); }
+  }
+});
+homeEl.addEventListener('input', e => {
+  if (e.target.id !== 'nameIn') return;
+  settings.name = e.target.value.trim().slice(0, 12) || 'Spieler';
+  NAMES[0] = settings.name; saveSettings();
+});
 
 /* ================= Rendering ================= */
 function drawSky() {
@@ -1053,6 +1239,7 @@ function text(s, x, y, size, align, col) {
 }
 
 function drawHUD() {
+  if (demo) return;
   const place = ranking().indexOf(player) + 1;
   text(`P${place}/${karts.length}`, 6, 16, 14, 'left', '#ffe14d');
   text(`R ${clamp(player.lap + 1, 1, LAPS)}/${LAPS}`, 6, 32, 11, 'left');
@@ -1064,7 +1251,7 @@ function drawHUD() {
     ctx.fillRect(W - 66 + 32 + (k.x - TEX / 2) * MS - r, 4 + 32 + (k.y - TEX / 2) * MS - r, r * 2, r * 2);
   }
   text(`${Math.round(player.speed / MAX_SPEED * 100)} km/h`, 6, 46, 9, 'left', '#ddd');
-  text(`#${track.seed} v${VERSION}`, W - 4, 78, 7, 'right', '#cfd8e3');
+  text(`${mode === 'gp' ? 'GP ' + (gp.i + 1) + '/' + GP_COURSES.length : '#' + codeOf(track)} v${VERSION}`, W - 4, 78, 7, 'right', '#cfd8e3');
   // Item-Slot
   const sx0 = W / 2 - 15, sy0 = 20;
   ctx.fillStyle = 'rgba(10,10,20,.55)'; ctx.fillRect(sx0, sy0, 30, 30);
@@ -1122,18 +1309,24 @@ bindBtn('bL', 'left'); bindBtn('bR', 'right'); bindBtn('bD', 'drift');
 document.getElementById('bNew').addEventListener('click', newTrack);
 
 const KEYS = { ArrowLeft: 'left', a: 'left', A: 'left', ArrowRight: 'right', d: 'right', D: 'right', ' ': 'drift', Shift: 'drift' };
+const typing = e => e.target && /^(INPUT|TEXTAREA)$/.test(e.target.tagName);
 addEventListener('keydown', e => {
+  if (typing(e)) return;
   if (KEYS[e.key]) { input[KEYS[e.key]] = true; e.preventDefault(); }
   else if (['e', 'E', 'x', 'X', 'Enter'].includes(e.key) && !e.repeat) { input.itemTap = true; e.preventDefault(); }
   else if ((e.key === 'Escape' || e.key === 'p' || e.key === 'P') && !e.repeat) { paused ? closeMenu() : openMenu(); e.preventDefault(); }
 });
-addEventListener('keyup', e => { if (KEYS[e.key]) input[KEYS[e.key]] = false; });
+addEventListener('keyup', e => { if (!typing(e) && KEYS[e.key]) input[KEYS[e.key]] = false; });
 addEventListener('resize', layout);
 addEventListener('blur', () => { input.left = input.right = input.drift = false; });
 
+loadSettings(); NAMES[0] = settings.name;
 layout();
-const hashSeed = parseInt(location.hash.slice(1), 10);
-startRace(hashSeed > 0 ? hashSeed : 1 + Math.floor(Math.random() * 99999));
+const hc = parseCode(location.hash.slice(1));
+if (AUTO || hc) {
+  mode = 'quick';
+  startRace(hc ? hc.seed : 1 + Math.floor(Math.random() * 99999), hc ? { len: hc.len, wid: hc.wid } : {});
+} else showHome();
 
 let last = performance.now();
 function frame(now) {
@@ -1148,6 +1341,6 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.ser
 
 window.__fk = {
   get karts() { return karts; }, get track() { return track; }, get projs() { return projs; }, get drops() { return drops; },
-  stats, startRace, update, render, useItem, openMenu, closeMenu, get paused() { return paused; },
+  stats, settings, startRace, update, render, useItem, openMenu, closeMenu, startGP, showHome, get paused() { return paused; }, get mode() { return mode; }, get demo() { return demo; }, get gp() { return gp; },
 };
 })();
