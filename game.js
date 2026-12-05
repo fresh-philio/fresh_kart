@@ -2,7 +2,7 @@
 /* Fresh Kart v0.0.3 – Mode-7-Prototyp
    Prozedurale Strecke, 6 Kart-Rennen, Items, Boost-Pads, Rampen, Kisten. */
 (() => {
-const VERSION = '0.0.3';
+const VERSION = '0.0.4';
 
 /* ================= Konfiguration ================= */
 const W = 216;                 // interne Renderbreite (Pixel-Look)
@@ -193,10 +193,13 @@ function placeObjects(t) {
   const banned = i => i >= N - 30 || i < 14;
   const used = [];
   const free = (i, gap) => { for (const u of used) { const d = Math.abs(u - i); if (Math.min(d, N - d) < gap) return false; } return true; };
-  const spot = (target, w, gap) => {
+  const padIdx = [];
+  const spot = (target, w, gap, padGap = 0) => {
     for (let o = 0; o < 45; o++) for (const s of (o ? [o, -o] : [0])) {
       const i = (((target + s) % N) + N) % N;
-      if (!banned(i) && straight(i, w) && free(i, gap)) { used.push(i); return i; }
+      if (banned(i) || !straight(i, w) || !free(i, gap)) continue;
+      if (padGap) { let ok = true; for (const u of padIdx) { const d = Math.abs(u - i); if (Math.min(d, N - d) < padGap) { ok = false; break; } } if (!ok) continue; padIdx.push(i); }
+      used.push(i); return i;
     }
     return -1;
   };
@@ -220,9 +223,9 @@ function placeObjects(t) {
     if (!banned(j) && straight(j, 2)) { used.push(j); crate(j, lat - 15); crate(j, lat + 15); }
   }
   // Boost-Pads
-  for (let k = 0; k < 8; k++) {
+  for (let k = 0; k < 7; k++) {
     const type = k % 3 === 2 ? 'blue' : 'yellow', len = type === 'blue' ? 100 : 64;
-    const i = spot(Math.round(N * (k / 8 + rnd() * 0.05)), Math.ceil(len / STEP / 2) + 1, 7);
+    const i = spot(Math.round(N * (k / 7 + rnd() * 0.04)), Math.ceil(len / STEP / 2) + 1, 7, 16);
     if (i < 0) continue;
     const p = at(i, (rnd() - 0.5) * 0.7 * hw[i]);
     t.pads.push({ x: p.x, y: p.y, ang: ang[i], len, wid: type === 'blue' ? 66 : 56, type });
@@ -449,7 +452,7 @@ function tintedKart(k) {
 /* ================= Spielzustand ================= */
 let track = null, karts = [], player = null;
 let projs = [], drops = [], fx = [];
-let state = 'countdown', cdTime = 3.2, raceTime = 0, simTime = 0;
+let state = 'countdown', cdTime = 3.2, raceTime = 0, simTime = 0, paused = false;
 const cam = { x: 0, y: 0, ang: 0 };
 const input = { left: false, right: false, drift: false, itemTap: false };
 const stats = { use: {}, hits: 0, jumps: 0, crates: 0, pads: 0, boxes: 0 };
@@ -488,6 +491,7 @@ function startRace(seed) {
   cam.ang = player.ang;
   cam.x = player.x - Math.cos(cam.ang) * CAM_BACK; cam.y = player.y - Math.sin(cam.ang) * CAM_BACK;
   document.getElementById('result').hidden = true;
+  paused = false; menuEl.hidden = true;
 }
 
 /* ================= Physik ================= */
@@ -868,16 +872,84 @@ function update(dt) {
 
 function showResult() {
   const r = ranking(), place = r.indexOf(player) + 1;
-  let h = `<h2>${place === 1 ? '🏆 Platz 1!' : 'Platz ' + place}</h2><ol>`;
-  r.forEach(k => { h += `<li class="${k.isP ? 'me' : ''}">${NAMES[k.id]}${k.finished ? ' · ' + fmt(k.finishTime) : ''}</li>`; });
-  h += '</ol><div class="row"><button id="rAgain">Nochmal</button><button id="rNew">Neue Strecke</button></div>';
+  updateBest(track.seed, player.finishTime);
   const el = document.getElementById('result');
-  el.innerHTML = h; el.hidden = false;
-  document.getElementById('rAgain').onclick = () => startRace(track.seed);
-  document.getElementById('rNew').onclick = newTrack;
+  const draw = () => {
+    let h = `<h2>${place === 1 ? '🏆 Platz 1!' : 'Platz ' + place}</h2><ol>`;
+    r.forEach(k => { h += `<li class="${k.isP ? 'me' : ''}">${NAMES[k.id]}${k.finished ? ' · ' + fmt(k.finishTime) : ''}</li>`; });
+    h += `</ol><div class="row"><button id="rAgain">Nochmal</button><button id="rNew">Neue Strecke</button></div>
+      <div class="row" style="margin-top:10px"><button class="alt" id="rSave">${isSaved(track.seed) ? '★ Strecke gespeichert' : '☆ Strecke speichern'} (#${track.seed})</button></div>`;
+    el.innerHTML = h;
+    document.getElementById('rAgain').onclick = () => startRace(track.seed);
+    document.getElementById('rNew').onclick = newTrack;
+    document.getElementById('rSave').onclick = () => { toggleSave(track.seed, player.finishTime); draw(); };
+  };
+  draw(); el.hidden = false;
 }
 
 function newTrack() { startRace(1 + Math.floor(Math.random() * 99999)); }
+
+/* ================= Menü & gespeicherte Strecken ================= */
+const SAVE_KEY = 'freshkart.saved';
+const PAUSE = { x: 96, y: 54, w: 24, h: 22 };
+const menuEl = document.getElementById('menu');
+function loadSaved() {
+  try { const a = JSON.parse(localStorage.getItem(SAVE_KEY) || '[]'); return Array.isArray(a) ? a.filter(s => s && s.seed > 0) : []; } catch (_) { return []; }
+}
+function storeSaved(a) { try { localStorage.setItem(SAVE_KEY, JSON.stringify(a)); } catch (_) {} }
+function isSaved(seed) { return loadSaved().some(s => s.seed === seed); }
+function toggleSave(seed, best) {
+  const a = loadSaved(), i = a.findIndex(s => s.seed === seed);
+  if (i >= 0) a.splice(i, 1); else a.unshift({ seed, date: Date.now(), best: best || null });
+  storeSaved(a);
+}
+function deleteSaved(seed) { storeSaved(loadSaved().filter(s => s.seed !== seed)); }
+function updateBest(seed, t) {
+  const a = loadSaved(), s = a.find(x => x.seed === seed);
+  if (s && t && (!s.best || t < s.best)) { s.best = t; storeSaved(a); }
+}
+function openMenu() {
+  if (state === 'finished' || paused) return;
+  paused = true; input.left = input.right = input.drift = false;
+  renderMenu(); menuEl.hidden = false;
+}
+function closeMenu() { paused = false; menuEl.hidden = true; }
+function renderMenu() {
+  const saved = loadSaved(), me = isSaved(track.seed);
+  let h = `<h2>Pause</h2><div class="col">
+    <button data-a="resume">Weiter</button>
+    <button class="alt" data-a="restart">Neustart (#${track.seed})</button>
+    <button class="alt" data-a="new">Neue Strecke</button>
+    <button class="alt" data-a="save">${me ? '★ Gespeichert – entfernen' : '☆ Strecke speichern'}</button></div>
+    <h3>Strecke per Code</h3>
+    <div class="row"><input id="seedIn" type="number" inputmode="numeric" min="1" max="999999999" placeholder="Code, z.B. 4711"><button data-a="go">Los</button></div>
+    <h3>Gespeicherte Strecken</h3>`;
+  if (!saved.length) h += '<p class="mut">Noch keine gespeichert.</p>';
+  else {
+    h += '<ul class="saved">';
+    for (const s of saved) h += `<li><span>#${s.seed}${s.best ? ' · ' + fmt(s.best) : ''}</span><button data-a="load" data-s="${s.seed}">Fahren</button><button class="alt" data-a="del" data-s="${s.seed}">✕</button></li>`;
+    h += '</ul>';
+  }
+  menuEl.innerHTML = h + `<p class="mut">Fresh Kart v${VERSION}</p>`;
+}
+menuEl.addEventListener('click', e => {
+  const b = e.target.closest('button[data-a]');
+  if (!b) return;
+  const a = b.dataset.a, s = parseInt(b.dataset.s, 10);
+  if (a === 'resume') closeMenu();
+  else if (a === 'restart') startRace(track.seed);
+  else if (a === 'new') newTrack();
+  else if (a === 'save') { toggleSave(track.seed); renderMenu(); }
+  else if (a === 'load') startRace(s);
+  else if (a === 'del') { deleteSaved(s); renderMenu(); }
+  else if (a === 'go') { const v = parseInt(document.getElementById('seedIn').value, 10); if (v > 0) startRace(v); }
+});
+canvas.addEventListener('pointerdown', e => {
+  if (paused || state === 'finished') return;
+  const r = canvas.getBoundingClientRect(), x = ((e.clientX - r.left) / r.width) * W, y = ((e.clientY - r.top) / r.height) * H;
+  if (x > PAUSE.x - 6 && x < PAUSE.x + PAUSE.w + 6 && y > PAUSE.y - 6 && y < PAUSE.y + PAUSE.h + 6) { e.preventDefault(); openMenu(); }
+});
+document.addEventListener('visibilitychange', () => { if (document.hidden) openMenu(); });
 
 /* ================= Rendering ================= */
 function drawSky() {
@@ -1001,6 +1073,9 @@ function drawHUD() {
   if (player.itemRoll > 0) ic = SPR[ITEM_TYPES[Math.floor(simTime * 14) % ITEM_TYPES.length]];
   else if (player.item) ic = SPR[player.item];
   if (ic) { const sc = Math.min(22 / ic.width, 22 / ic.height), w = ic.width * sc, h = ic.height * sc; ctx.drawImage(ic, sx0 + 15 - w / 2, sy0 + 15 - h / 2, w, h); }
+  // Pause-Symbol (Treffer wird in pointerdown auf dem Canvas geprüft)
+  ctx.fillStyle = 'rgba(10,10,20,.55)'; ctx.fillRect(PAUSE.x, PAUSE.y, PAUSE.w, PAUSE.h);
+  ctx.fillStyle = '#ffffff'; ctx.fillRect(PAUSE.x + 7, PAUSE.y + 5, 3, 12); ctx.fillRect(PAUSE.x + 14, PAUSE.y + 5, 3, 12);
   if (state === 'countdown') {
     const n = cdTime > 2.2 ? '3' : cdTime > 1.2 ? '2' : cdTime > 0.2 ? '1' : 'GO!';
     text(n, W / 2, HOR + 60, 40, 'center', n === 'GO!' ? '#6dff6d' : '#fff');
@@ -1050,6 +1125,7 @@ const KEYS = { ArrowLeft: 'left', a: 'left', A: 'left', ArrowRight: 'right', d: 
 addEventListener('keydown', e => {
   if (KEYS[e.key]) { input[KEYS[e.key]] = true; e.preventDefault(); }
   else if (['e', 'E', 'x', 'X', 'Enter'].includes(e.key) && !e.repeat) { input.itemTap = true; e.preventDefault(); }
+  else if ((e.key === 'Escape' || e.key === 'p' || e.key === 'P') && !e.repeat) { paused ? closeMenu() : openMenu(); e.preventDefault(); }
 });
 addEventListener('keyup', e => { if (KEYS[e.key]) input[KEYS[e.key]] = false; });
 addEventListener('resize', layout);
@@ -1062,7 +1138,8 @@ startRace(hashSeed > 0 ? hashSeed : 1 + Math.floor(Math.random() * 99999));
 let last = performance.now();
 function frame(now) {
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
-  update(dt); render();
+  if (!paused) update(dt);
+  render();
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
@@ -1071,6 +1148,6 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.ser
 
 window.__fk = {
   get karts() { return karts; }, get track() { return track; }, get projs() { return projs; }, get drops() { return drops; },
-  stats, startRace, update, render, useItem,
+  stats, startRace, update, render, useItem, openMenu, closeMenu, get paused() { return paused; },
 };
 })();

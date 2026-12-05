@@ -19,19 +19,28 @@
   canvas{image-rendering:pixelated;image-rendering:crisp-edges;display:block;background:#000}
   .btn{position:fixed;bottom:calc(18px + env(safe-area-inset-bottom));width:72px;height:72px;border-radius:50%;border:3px solid rgba(255,255,255,.75);background:rgba(20,20,32,.45);color:#fff;font:bold 30px/1 ui-monospace,monospace;display:flex;align-items:center;justify-content:center;backdrop-filter:blur(2px)}
   .btn.on{background:rgba(255,225,77,.55)}
-  #bL{left:10px}
-  #bR{left:90px}
-  #bD{right:10px;width:88px;height:88px;font-size:15px;border-color:#ffe14d;color:#ffe14d}
-  #bI{right:106px;font-size:14px;border-color:#7cf0ff;color:#7cf0ff}
+  #bL{left:10px;bottom:calc(68px + env(safe-area-inset-bottom))}
+  #bR{left:90px;bottom:calc(68px + env(safe-area-inset-bottom))}
+  #bD{right:10px;bottom:calc(44px + env(safe-area-inset-bottom));width:88px;height:88px;font-size:15px;border-color:#ffe14d;color:#ffe14d}
+  #bI{right:106px;bottom:calc(68px + env(safe-area-inset-bottom));font-size:14px;border-color:#7cf0ff;color:#7cf0ff}
   #bNew{position:fixed;bottom:calc(8px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);background:rgba(20,20,32,.6);color:#fff;border:2px solid rgba(255,255,255,.5);border-radius:10px;padding:4px 8px;font:bold 10px ui-monospace,monospace;display:none}
-  #result{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(86vw,340px);background:rgba(16,16,24,.92);border:3px solid #ffe14d;border-radius:14px;padding:16px;color:#fff;text-align:center}
-  #result[hidden]{display:none}
-  #result h2{margin:0 0 8px;color:#ffe14d}
-  #result ol{text-align:left;margin:0 0 14px;padding-left:32px;line-height:1.7}
-  #result li.me{color:#ffe14d;font-weight:bold}
-  #result .row{display:flex;gap:10px}
-  #result button{flex:1;padding:12px 6px;border-radius:10px;border:0;background:#ffe14d;color:#101018;font:bold 14px ui-monospace,monospace}
+  .panel{max-height:88vh;overflow-y:auto;touch-action:pan-y;position:fixed;z-index:5;left:50%;top:50%;transform:translate(-50%,-50%);width:min(86vw,340px);background:rgba(16,16,24,.92);border:3px solid #ffe14d;border-radius:14px;padding:16px;color:#fff;text-align:center}
+  .panel[hidden]{display:none}
+  .panel h2{margin:0 0 8px;color:#ffe14d}
+  .panel ol{text-align:left;margin:0 0 14px;padding-left:32px;line-height:1.7}
+  .panel li.me{color:#ffe14d;font-weight:bold}
+  .panel .row{display:flex;gap:10px}
+  .panel button{flex:1;padding:12px 6px;border-radius:10px;border:0;background:#ffe14d;color:#101018;font:bold 14px ui-monospace,monospace}
   @media (hover:hover) and (pointer:fine){#bNew{display:block}}
+  .panel h3{margin:14px 0 6px;font-size:12px;color:#9fb3c8;text-align:left;text-transform:uppercase;letter-spacing:.06em}
+  .panel .col{display:flex;flex-direction:column;gap:8px}
+  .panel button.alt{background:#262638;color:#fff;border:2px solid #ffe14d}
+  .panel input{flex:1;min-width:0;padding:10px;border-radius:10px;border:2px solid #444;background:#101018;color:#fff;font:bold 14px ui-monospace,monospace;user-select:text;-webkit-user-select:text}
+  .panel .mut{color:#8896a8;font-size:12px;margin:8px 0 0}
+  .panel ul.saved{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+  .panel ul.saved li{display:flex;gap:8px;align-items:center;line-height:1.2}
+  .panel ul.saved span{flex:1;text-align:left}
+  .panel ul.saved button{flex:0 0 auto;padding:8px 12px}
 </style>
 </head>
 <body>
@@ -41,7 +50,8 @@
 <div class="btn" id="bD">DRIFT</div>
 <div class="btn" id="bI">ITEM</div>
 <button id="bNew">Neue Strecke</button>
-<div id="result" hidden></div>
+<div id="result" class="panel" hidden></div>
+<div id="menu" class="panel" hidden></div>
 <script src="game.js"></script>
 </body>
 </html>
