@@ -2,7 +2,7 @@
 /* Fresh Kart v0.0.3 – Mode-7-Prototyp
    Prozedurale Strecke, 6 Kart-Rennen, Items, Boost-Pads, Rampen, Kisten. */
 (() => {
-const VERSION = '0.0.7';
+const VERSION = '0.1.0';
 
 /* ================= Konfiguration ================= */
 const W = 216;                 // interne Renderbreite (Pixel-Look)
@@ -227,6 +227,7 @@ function makeTrack(seed, len, wid) {
   }
   const track = { seed, len, wid, N, px, py, ang, nx, ny, hw, fallback: !pts_ok };
   placeObjects(track);
+  placeMud(track);
   buildTexture(track);
   placeTrees(track);
   buildMini(track);
@@ -269,7 +270,7 @@ function placeObjects(t) {
     const i = spot(Math.round(N * (0.2 + (k * 0.28 * 3) / nRamps + rnd() * 0.05)), 4, 12);
     if (i < 0) continue;
     const lat = (rnd() - 0.5) * 0.3 * hw[i], p = at(i, lat);
-    t.ramps.push({ x: p.x, y: p.y, ang: ang[i], len: 70, wid: 74 });
+    t.ramps.push({ x: p.x, y: p.y, ang: ang[i], len: 70, wid: 74, idx: i });
     const j = (i + 13) % N;
     if (!banned(j) && straight(j, 2)) { used.push(j); crate(j, lat - 15); crate(j, lat + 15); }
   }
@@ -279,7 +280,7 @@ function placeObjects(t) {
     const i = spot(Math.round(N * (k / nPads + rnd() * 0.04)), Math.ceil(len / STEP / 2) + 1, 7, 16);
     if (i < 0) continue;
     const p = at(i, (rnd() - 0.5) * 0.7 * hw[i]);
-    t.pads.push({ x: p.x, y: p.y, ang: ang[i], len, wid: type === 'blue' ? 66 : 56, type });
+    t.pads.push({ x: p.x, y: p.y, ang: ang[i], len, wid: type === 'blue' ? 66 : 56, type, idx: i });
   }
   // Kisten an einer Seite
   for (let k = 0; k < nCrates; k++) {
@@ -287,6 +288,29 @@ function placeObjects(t) {
     if (i < 0) continue;
     const s = rnd() < 0.5 ? -1 : 1;
     crate(i, s * hw[i] * 0.62); crate(i, s * (hw[i] * 0.62 - 29));
+  }
+}
+
+// Wald-Welt: Schlamm-/Waldweg-Abschnitte (schwammige Traktion) mit vereinzelten Pfützen (wirken wie Schleim)
+function placeMud(t) {
+  const { N, px, py, nx, ny, hw } = t, rnd = mulberry32(t.seed * 97 + 5);
+  t.mud = new Float32Array(N); t.puddles = []; t.mudSegs = [];
+  const cnt = 1 + Math.round(N / 350);
+  for (let k = 0; k < cnt; k++) for (let tr = 0; tr < 40; tr++) {
+    const L = Math.round(N * (0.05 + rnd() * 0.04) * (N > 800 ? 0.7 : 1)), a = Math.floor(14 + rnd() * Math.max(1, N - 44 - L));
+    if (a + L > N - 30) continue;
+    const gap = N * 0.08;
+    if (t.mudSegs.some(s => a < s.b + gap && a + L > s.a - gap)) continue;
+    t.mudSegs.push({ a, b: a + L });
+    for (let i = a; i <= a + L; i++) t.mud[i] = Math.max(t.mud[i], Math.min(1, (i - a + 1) / 4, (a + L - i + 1) / 4));
+    const np = 1 + (rnd() < 0.4 ? 1 : 0);
+    for (let q = 0; q < np; q++) {
+      const i = Math.round(a + L * (0.25 + 0.55 * rnd())), lat = (rnd() - 0.5) * 1.1 * hw[i], r = 26 + rnd() * 10;
+      if (t.puddles.some(p => Math.abs(p.idx - i) < 8)) continue;
+      if ([...t.pads, ...t.ramps, ...t.crates].some(p => Math.abs(p.idx - i) < 6)) continue;   // nicht unter Pads/Rampen/Kisten
+      t.puddles.push({ x: px[i] + nx[i] * lat, y: py[i] + ny[i] * lat, idx: i, lat, r, ang: t.ang[i] });
+    }
+    break;
   }
 }
 
@@ -310,12 +334,41 @@ function buildTexture(t) {
     g.lineTo(px[i] - nx[i] * a, py[i] - ny[i] * a);
     g.closePath(); g.fill(); g.stroke();
   };
-  for (let i = 0; i < N; i++) band(i, 23, '#c2a46a');
-  for (let i = 0; i < N; i++) band(i, 9, ((i >> 1) & 1) ? '#ececec' : '#d62c2c');
-  for (let i = 0; i < N; i++) band(i, 0, ((i / 3) | 0) & 1 ? '#5b5d6e' : '#545668');
+  const M = t.mud, mud = i => M[i] > 0.5;
+  for (let i = 0; i < N; i++) band(i, 23, mud(i) ? '#6a5436' : '#c2a46a');
+  for (let i = 0; i < N; i++) band(i, 9, mud(i) ? (((i >> 1) & 1) ? '#5b4529' : '#52402a') : ((i >> 1) & 1) ? '#ececec' : '#d62c2c');
+  for (let i = 0; i < N; i++) band(i, 0, mud(i) ? (((i / 3) | 0) & 1 ? '#7b5c3a' : '#765837') : ((i / 3) | 0) & 1 ? '#5b5d6e' : '#545668');
+  // Schlamm: Fahrspuren, Mittelrücken, Flecken
+  const lat = (i, f0, f1, col) => {
+    const j = (i + 1) % N, a0 = hw[i] * f0, a1 = hw[i] * f1, b0 = hw[j] * f0, b1 = hw[j] * f1;
+    g.fillStyle = col; g.strokeStyle = col; g.lineWidth = 1;
+    g.beginPath();
+    g.moveTo(px[i] + nx[i] * a0, py[i] + ny[i] * a0); g.lineTo(px[j] + nx[j] * b0, py[j] + ny[j] * b0);
+    g.lineTo(px[j] + nx[j] * b1, py[j] + ny[j] * b1); g.lineTo(px[i] + nx[i] * a1, py[i] + ny[i] * a1);
+    g.closePath(); g.fill(); g.stroke();
+  };
+  const rm = mulberry32(t.seed * 13 + 1);
+  for (let i = 0; i < N; i++) if (mud(i)) {
+    lat(i, -0.55, -0.3, '#5a4028'); lat(i, 0.3, 0.55, '#5a4028');
+    lat(i, -0.1, 0.1, '#8a6a44');
+    for (let q = 0; q < 3; q++) {
+      const l = (rm() * 2 - 1) * hw[i] * 0.95, r = 2 + rm() * 4;
+      g.fillStyle = rm() < 0.6 ? '#4e3a22' : '#8d6d46';
+      g.beginPath(); g.ellipse(px[i] + nx[i] * l, py[i] + ny[i] * l, r * 1.4, r, 0, 0, TAU); g.fill();
+    }
+  }
+  // Pfützen
+  for (const p of t.puddles) {
+    g.save(); g.translate(p.x, p.y); g.rotate(p.ang);
+    g.fillStyle = '#4b3a26'; g.beginPath(); g.ellipse(0, 0, p.r * 1.4, p.r * 1.05, 0, 0, TAU); g.fill();
+    g.fillStyle = '#3a6a92'; g.beginPath(); g.ellipse(0, 0, p.r * 1.22, p.r * 0.9, 0, 0, TAU); g.fill();
+    g.fillStyle = '#6aa6cf'; g.beginPath(); g.ellipse(-p.r * 0.2, -p.r * 0.2, p.r * 0.7, p.r * 0.4, 0, 0, TAU); g.fill();
+    g.fillStyle = '#d6ecfa'; g.beginPath(); g.ellipse(-p.r * 0.35, -p.r * 0.3, p.r * 0.25, p.r * 0.12, 0, 0, TAU); g.fill();
+    g.restore();
+  }
   // Mittelstrich
   g.strokeStyle = '#e6e6f0'; g.lineWidth = 3; g.lineCap = 'butt';
-  for (let i = 0; i < N; i++) if (i % 6 < 3) {
+  for (let i = 0; i < N; i++) if (i % 6 < 3 && !mud(i)) {
     const j = (i + 1) % N;
     g.beginPath(); g.moveTo(px[i], py[i]); g.lineTo(px[j], py[j]); g.stroke();
   }
@@ -360,6 +413,7 @@ function buildTexture(t) {
   c.width = c.height = 0;   // Canvas-Speicher sofort freigeben
 }
 
+function hash2(a, b) { let h = (Math.imul(a | 0, 374761393) + Math.imul(b | 0, 668265263)) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; }
 function placeTrees(t) {
   const rnd = mulberry32(t.seed * 31 + 7), trees = [];
   const cap = Math.round(170 * (TEX / 2048) ** 2), maxTries = Math.round((cap * 900) / 170);
@@ -371,7 +425,11 @@ function placeTrees(t) {
     let ok = true;
     for (let j = 0; j < t.N && ok; j += 2) if (Math.hypot(x - t.px[j], y - t.py[j]) < ROAD_W / 2 + 60) ok = false;
     for (let j = 0; j < trees.length && ok; j++) if (Math.hypot(x - trees[j].x, y - trees[j].y) < 45) ok = false;
-    if (ok) trees.push({ x, y, v: rnd() < 0.5 ? 0 : 1 });
+    if (ok) {   // Baumart nach Gebiet geclustert: Fichtenwald, Laubwald, Birkenhain
+      const h = hash2(Math.floor(x / 520), Math.floor(y / 520) + t.seed), q = rnd();
+      const v = h < 0.4 ? (q < 0.72 ? 0 : q < 0.9 ? 1 : 2) : h < 0.75 ? (q < 0.7 ? 1 : q < 0.85 ? 0 : 2) : (q < 0.65 ? 2 : q < 0.85 ? 1 : 0);
+      trees.push({ x, y, v, sz: 0.8 + rnd() * 0.45 });
+    }
   }
   t.trees = trees;
 }
@@ -389,6 +447,12 @@ function buildMini(t) {
     i ? g.lineTo(x, y) : g.moveTo(x, y);
   }
   g.closePath(); g.stroke();
+  g.strokeStyle = '#c8873f'; g.lineWidth = 2.4;
+  for (const sg of t.mudSegs) {
+    g.beginPath();
+    for (let i = sg.a; i <= sg.b; i++) { const x = 32 + (t.px[i] - TEX / 2) * MS, y = 32 + (t.py[i] - TEX / 2) * MS; i > sg.a ? g.lineTo(x, y) : g.moveTo(x, y); }
+    g.stroke();
+  }
   t.mini = c;
 }
 
@@ -425,15 +489,59 @@ function kartSprite(i) {
   const { b, c } = KART_COLORS[i];
   return (kartSprites[i] = mk(KART_ROWS, { c, b, d: shade(b, -0.38), s: '#f2c28b', k: '#1a1a1a', w: '#ffffff' }));
 }
-const treeSprites = [0, 1].map(v => {
-  const cv = document.createElement('canvas'); cv.width = 16; cv.height = 20;
-  const g = cv.getContext('2d');
-  g.fillStyle = '#6b4423'; g.fillRect(7, 13, 2, 7);
-  const c1 = v ? '#2f8f3a' : '#237a30', c2 = v ? '#46b04f' : '#2f9a3c';
-  g.fillStyle = c1; g.fillRect(6, 0, 4, 3); g.fillRect(4, 3, 8, 3); g.fillRect(2, 6, 12, 3); g.fillRect(1, 9, 14, 5);
-  g.fillStyle = c2; g.fillRect(7, 1, 2, 2); g.fillRect(5, 4, 3, 2); g.fillRect(3, 7, 4, 2); g.fillRect(2, 10, 5, 3);
-  return cv;
-});
+const TREE_W = [54, 70, 40];   // Fichte, Laubbaum, Birke (Breite in Weltmetern; Höhe folgt dem Sprite)
+const treeSprites = [
+  (() => {   // Fichte: hoch, dunkel, gestaffelt
+    const cv = document.createElement('canvas'); cv.width = 15; cv.height = 32;
+    const g = cv.getContext('2d');
+    g.fillStyle = '#5a3a1c'; g.fillRect(6, 27, 3, 5);
+    const tiers = [[0, 8, 5], [6, 9, 9], [13, 9, 13], [20, 8, 15]];
+    tiers.forEach(([y0, h, wm], ti) => {
+      for (let y = 0; y < h; y++) {
+        let w = Math.max(1, Math.round((wm * (y + 1)) / h)); if (!(w & 1)) w++;
+        const x0 = 7 - (w >> 1);
+        for (let x = 0; x < w; x++) {
+          const edge = x < 2 ? 1 : x >= w - 2 ? -1 : 0;
+          g.fillStyle = edge > 0 ? '#2d7a3c' : edge < 0 ? '#14502a' : ((x + y) & 3) === 0 ? '#256d36' : '#1d6030';
+          g.fillRect(x0 + x, y0 + y, 1, 1);
+        }
+      }
+      g.fillStyle = '#0d3a1e'; g.fillRect(7 - (wm >> 1) + 1, y0 + h - 1, wm - 2, 1);
+    });
+    return cv;
+  })(),
+  (() => {   // Laubbaum: breite runde Krone, dicker Stamm
+    const cv = document.createElement('canvas'); cv.width = 22; cv.height = 24;
+    const g = cv.getContext('2d');
+    g.fillStyle = '#6b4423'; g.fillRect(9, 15, 4, 9); g.fillStyle = '#4a2e15'; g.fillRect(12, 15, 1, 9); g.fillRect(8, 22, 1, 2); g.fillRect(13, 22, 1, 2);
+    const blobs = [[11, 8, 8], [5, 11, 5], [17, 11, 5], [11, 4, 5]];
+    for (let y = 0; y < 18; y++) for (let x = 0; x < 22; x++) {
+      let inb = false; for (const [cx, cy, r] of blobs) if ((x - cx) ** 2 + (y - cy) ** 2 <= r * r) { inb = true; break; }
+      if (!inb) continue;
+      const l = (x * 0.5 + y) / 18;
+      g.fillStyle = l < 0.55 ? '#5fc24f' : l < 0.9 ? '#44a53f' : l < 1.25 ? '#338a34' : '#276e2b';
+      g.fillRect(x, y, 1, 1);
+      if (((x * 7 + y * 13) % 11) === 0) { g.fillStyle = '#7ad464'; g.fillRect(x, y, 1, 1); }
+    }
+    return cv;
+  })(),
+  (() => {   // Birke: weißer Stamm mit dunklen Flecken, lichte gelbgrüne Krone
+    const cv = document.createElement('canvas'); cv.width = 14; cv.height = 30;
+    const g = cv.getContext('2d');
+    g.fillStyle = '#ecece4'; g.fillRect(6, 10, 2, 20); g.fillStyle = '#b8b8ae'; g.fillRect(7, 10, 1, 20);
+    g.fillStyle = '#2a2a2a'; [12, 15, 18, 21, 25, 28].forEach((y, i) => g.fillRect(i & 1 ? 7 : 6, y, 1, 1)); g.fillRect(6, 19, 2, 1);
+    g.fillStyle = '#5a4a30'; g.fillRect(5, 29, 4, 1);
+    const blobs = [[7, 6, 5], [7, 11, 4], [4, 9, 3], [10, 9, 3]];
+    for (let y = 0; y < 16; y++) for (let x = 0; x < 14; x++) {
+      let inb = false; for (const [cx, cy, r] of blobs) if ((x - cx) ** 2 + (y - cy) ** 2 <= r * r) { inb = true; break; }
+      if (!inb) continue;
+      g.fillStyle = ((x + y) & 1) && x > 6 ? '#a8c940' : x < 6 ? '#c6de58' : '#b4d048';
+      if (((x * 5 + y * 3) % 7) === 0) g.fillStyle = '#7fa832';
+      g.fillRect(x, y, 1, 1);
+    }
+    return cv;
+  })(),
+];
 
 const SHELL_ROWS = [
   '....kkkkkk....',
@@ -596,7 +704,8 @@ function physics(k, dt) {
   if (k.spinT > 0) { k.spinT -= dt; k.spinPh += dt * 13; k.steerCmd = 0; k.driftHeld = false; }
   const off = !air && k.dist > track.hw[k.idx] + 10;
   k.off = off;
-  k.steer += (k.steerCmd - k.steer) * Math.min(1, dt * 9);
+  const mudm = (!air && !off && track.mud[k.idx]) || 0;   // Schlammabschnitt: schwammigere Lenkung/Traktion
+  k.steer += (k.steerCmd - k.steer) * Math.min(1, dt * (9 - 4 * mudm));
   let sp = Math.hypot(k.vx, k.vy);
   const drifting = !air && k.spinT <= 0 && k.driftHeld && sp > 110;
   if (drifting) { if (Math.abs(k.steer) > 0.4) k.driftT += dt; }
@@ -608,7 +717,7 @@ function physics(k, dt) {
   if (k.boostT > 0) k.boostT -= dt; else k.boostPow = 1.3;
   // Lenken bremst (Untersteuern); Drift bremst weniger, erlaubt aber engere Radien
   const scrub = (air || k.spinT > 0) ? 1 : drifting ? 0.94 : 1 - 0.24 * Math.abs(k.steer) * Math.min(1, sp / 200);
-  let mult = (k.boostT > 0 ? k.boostPow : 1) * (off ? 0.45 : 1) * scrub;
+  let mult = (k.boostT > 0 ? k.boostPow : 1) * (off ? 0.45 : 1) * scrub * (1 - 0.07 * mudm);
   if (k.catT > 0) mult *= 1.15;
   if (k.slimeT > 0) mult *= 0.38;
   if (k.spinT > 0) mult *= 0.25;
@@ -617,7 +726,7 @@ function physics(k, dt) {
   if (sp < cap) sp = Math.min(cap, sp + (fast ? 900 : 260) * dt);
   else sp = Math.max(cap, sp - (off ? 500 : k.slimeT > 0 ? 700 : 200) * dt);
   k.ang += k.steer * 2.3 * Math.min(1, sp / 120) * (drifting ? 1.55 : 1) * (air ? 0.3 : 1) * dt;
-  const grip = drifting ? 1.8 : 10, f = 1 - Math.exp(-grip * dt);
+  const grip = drifting ? 1.8 : 10 - 6.5 * mudm, f = 1 - Math.exp(-grip * dt);
   k.vx += (Math.cos(k.ang) * sp - k.vx) * f;
   k.vy += (Math.sin(k.ang) * sp - k.vy) * f;
   const kd = Math.exp(-4.5 * dt);
@@ -779,6 +888,13 @@ function updateDrops(dt) {
       } else if (k.catT <= 0) k.slimeT = 1.2;
     }
   }
+  for (const pd of track.puddles) for (const k of karts) {
+    if (k.z > 12 || k.catT > 0 || Math.abs(k.idx - pd.idx) > 6) continue;
+    if (Math.hypot(k.x - pd.x, k.y - pd.y) < pd.r + 4) {
+      if (k.slimeT <= 0.3) fx.push({ type: 'puff', x: k.x, y: k.y, t: 0, dur: 0.35, r: 26 });
+      k.slimeT = 1.2;
+    }
+  }
   drops = drops.filter(d => !d.dead);
 }
 
@@ -867,6 +983,10 @@ function aiControl(k) {
     const di = (c.idx - k.idx + N) % N;
     if (di >= 2 && di <= 11) blocked.push(c.lat);
   }
+  if (k.skill > 0.75) for (const pd of track.puddles) {   // leichte CPU fährt auch mal durch
+    const di = (pd.idx - k.idx + N) % N;
+    if (di >= 2 && di <= 16) blocked.push(pd.lat - 16, pd.lat + 16);
+  }
   if (blocked.length) {
     let best = desired, bd = 1e9;
     for (let L = -hwl; L <= hwl; L += 6) {
@@ -884,7 +1004,7 @@ function aiControl(k) {
   const curv = Math.abs(wrap(ang[(k.idx + look * 2) % N] - ang[k.idx]));
   const L2 = 2 * look * STEP;
   // Kurventempo hängt am Skill: leichte CPU bremst früher, schwere traut sich mehr
-  const limit = Math.max(110, (1.95 * L2) / Math.max(curv, 0.01)) * clamp(1 + (k.skill - 0.94) * 1.2, 0.8, 1.08);
+  const limit = Math.max(110, (1.95 * L2) / Math.max(curv, 0.01)) * clamp(1 + (k.skill - 0.94) * 1.2, 0.8, 1.08) * (1 - 0.1 * track.mud[k.idx]);
   const delta = (player.lap * N + player.idx) - (k.lap * N + k.idx);
   const D = DIFFS[raceDiff], rub = clamp(1 + ((delta * STEP) / 5600) * D.rubK, D.rubMin, D.rubMax);   // Abstand in Weltmetern, nicht in Rundenbruchteilen (sonst wirkt es auf langen Strecken kaum)
   k.cap = Math.min(MAX_SPEED * k.skill * rub, limit);
@@ -1278,7 +1398,7 @@ function drawSprites() {
     if (sx < -60 || sx > W + 60) return;
     o.z = z; o.sx = sx; list.push(o);
   };
-  for (const t of track.trees) add(t.x, t.y, { spr: treeSprites[t.v], w: 64 });
+  for (const t of track.trees) add(t.x, t.y, { spr: treeSprites[t.v], w: TREE_W[t.v] * t.sz });
   for (const b of track.boxes) if (b.alive) add(b.x, b.y, { spr: SPR.box, w: 30, lift: 10 + Math.sin(simTime * 3 + b.idx) * 3, shadow: 0.7 });
   for (const c of track.crates) if (c.alive) add(c.x, c.y, { spr: SPR.crate, w: 34, shadow: 1 });
   for (const d of drops) add(d.x, d.y, d.type === 'slime' ? { spr: SPR.slime, w: 46, flat: true } : { spr: SPR.banana, w: 22, shadow: 0.6 });
