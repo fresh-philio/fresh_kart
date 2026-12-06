@@ -2,7 +2,7 @@
 /* Fresh Kart v0.0.3 – Mode-7-Prototyp
    Prozedurale Strecke, 6 Kart-Rennen, Items, Boost-Pads, Rampen, Kisten. */
 (() => {
-const VERSION = '0.1.0';
+const VERSION = '0.1.1';
 
 /* ================= Konfiguration ================= */
 const W = 216;                 // interne Renderbreite (Pixel-Look)
@@ -40,12 +40,13 @@ const DIFFS = [
   { skill: [0.97, 1.04], rubK: 0.70, rubMin: 0.97, rubMax: 1.14, itemDelay: [0.5, 1.5], drift: false },
 ];
 const SET_KEY = 'freshkart.settings';
-const settings = { name: 'Spieler', diff: 1, len: 1, wid: 1 };
+const settings = { name: 'Spieler', diff: 1, len: 1, wid: 1, gfx: 0, fps: 0 };
 function loadSettings() {
   try {
     const o = JSON.parse(localStorage.getItem(SET_KEY) || '{}');
     if (typeof o.name === 'string' && o.name.trim()) settings.name = o.name.trim().slice(0, 12);
-    for (const k of ['diff', 'len', 'wid']) if ([0, 1, 2].includes(o[k])) settings[k] = o[k];
+    for (const k of ['diff', 'len', 'wid', 'gfx']) if ([0, 1, 2].includes(o[k])) settings[k] = o[k];
+    if ([0, 1].includes(o.fps)) settings.fps = o.fps;
   } catch (_) {}
 }
 function saveSettings() { try { localStorage.setItem(SET_KEY, JSON.stringify(settings)); } catch (_) {} }
@@ -225,11 +226,16 @@ function makeTrack(seed, len, wid) {
     const u = 0.5 + 0.25 * Math.sin((i * TAU * 3) / N + p1) + 0.25 * Math.sin((i * TAU * 7) / N + p2);
     hw[i] = (ROAD_W / 2) * (0.72 + 0.28 * u);
   }
-  const track = { seed, len, wid, N, px, py, ang, nx, ny, hw, fallback: !pts_ok };
+  const track = { seed, len, wid, N, px, py, ang, nx, ny, hw, fallback: !pts_ok, weather: weatherOf(seed) };
+  track.tg = makeGrid(200);
+  for (let i = 0; i < N; i++) track.tg.add(px[i], py[i]);
   placeObjects(track);
   placeMud(track);
+  placePonds(track);
+  placeHazards(track);
   buildTexture(track);
   placeTrees(track);
+  placeDecor(track);
   buildMini(track);
   return track;
 }
@@ -291,6 +297,125 @@ function placeObjects(t) {
   }
 }
 
+/* ================= Wald-Welt: Wetter, Raster, Deko, Teiche, Hindernisse, Tiere ================= */
+const WX = {
+  day: { label: '', sky: ['#3b8fe0', '#bfe8ff'], hill: '#7fb8a4', fog: [191, 232, 255], fogH: 70, tint: null, cloud: 0.85, fogEnd: 0, rain: 0 },
+  morning: { label: 'MORGENSONNE', sky: ['#5f78c4', '#ffd0a0'], hill: '#9c93aa', fog: [255, 214, 170], fogH: 90, tint: 'rgb(255,226,190)', cloud: 0.7, fogEnd: 0, rain: 0, sun: 1 },
+  fog: { label: 'NEBEL', sky: ['#c3ccd3', '#e4e9ec'], hill: '#c2cfcf', fog: [226, 231, 234], fogH: 150, tint: 'rgb(238,240,242)', cloud: 0.5, fogEnd: 950, rain: 0 },
+  rain: { label: 'REGEN', sky: ['#667585', '#a9b5bf'], hill: '#7a948f', fog: [170, 184, 194], fogH: 100, tint: 'rgb(190,202,220)', cloud: 0.75, fogEnd: 1500, rain: 1 },
+};
+function weatherOf(seed) { const r = hash2(seed, 77); return r < 0.4 ? 'day' : r < 0.6 ? 'morning' : r < 0.75 ? 'fog' : 'rain'; }
+
+function makeGrid(C) {
+  const m = new Map();
+  return {
+    add(x, y) { const k = ((x / C) | 0) * 8192 + ((y / C) | 0); let l = m.get(k); if (!l) m.set(k, l = []); l.push(x, y); },
+    near(x, y, r) {
+      const cx = (x / C) | 0, cy = (y / C) | 0, rr = Math.ceil(r / C), r2 = r * r;
+      for (let a = cx - rr; a <= cx + rr; a++) for (let b = cy - rr; b <= cy + rr; b++) {
+        const l = m.get(a * 8192 + b); if (!l) continue;
+        for (let q = 0; q < l.length; q += 2) { const dx = x - l[q], dy = y - l[q + 1]; if (dx * dx + dy * dy < r2) return true; }
+      }
+      return false;
+    },
+  };
+}
+const idxGap = (a, b, N) => { const d = Math.abs(a - b); return Math.min(d, N - d); };
+
+// freie Stellen auf Geraden für Hindernisse (eigene Zufallsströme, damit bestehende Strecken-Objekte unverändert bleiben)
+function freeSpots(t, rnd, count, w, gap) {
+  const { N, ang } = t, taken = [...t.boxes, ...t.crates, ...t.ramps, ...t.pads, ...t.puddles].map(o => o.idx), out = [];
+  const turn = i => Math.abs(wrap(ang[(i + 2) % N] - ang[i]));
+  for (let k = 0; k < count; k++) for (let tr = 0; tr < 80; tr++) {
+    const i = Math.floor(14 + rnd() * (N - 44));
+    let ok = true;
+    for (let j = -w; j <= w && ok; j++) if (turn((i + j + N) % N) > 0.13) ok = false;
+    for (const u of taken) if (ok && idxGap(u, i, N) < gap) ok = false;
+    for (const u of out) if (ok && idxGap(u.idx, i, N) < gap) ok = false;
+    if (ok) { out.push({ idx: i }); break; }
+  }
+  return out.map(o => o.idx);
+}
+
+function placeHazards(t) {
+  const { N, px, py, nx, ny, hw, ang } = t, rnd = mulberry32(t.seed * 131 + 17);
+  const at = (i, lat) => ({ x: px[i] + nx[i] * lat, y: py[i] + ny[i] * lat });
+  // Baumstämme quer über die Strecke
+  t.logs = freeSpots(t, rnd, 1 + Math.round(N / 300), 2, N < 400 ? 5 : 9).map(i => {
+    const lat = (rnd() < 0.5 ? -1 : 1) * (hw[i] - 30), p = at(i, lat);   // Stamm hängt an einer Seite, die andere bleibt als Durchfahrt offen
+    return { x: p.x, y: p.y, idx: i, lat, ang: ang[i], len: 52 };
+  });
+  // Wipp-Pilze am Streckenrand
+  t.bouncers = freeSpots(t, rnd, 1 + Math.round(N / 350), 2, N < 400 ? 6 : 12).map(i => {
+    const lat = (rnd() < 0.5 ? -1 : 1) * hw[i] * (0.5 + rnd() * 0.25), p = at(i, lat);
+    return { x: p.x, y: p.y, idx: i, lat };
+  });
+  // Wildtiere: stehen am Rand, laufen los, wenn jemand naht
+  t.animals = [];
+  const taken = [];
+  for (let k = 0; k < 1 + Math.round(N / 280); k++) for (let tr = 0; tr < 60; tr++) {
+    const i = Math.floor(14 + rnd() * (N - 44)), s = rnd() < 0.5 ? -1 : 1, hare = rnd() < 0.45;
+    if (taken.some(u => idxGap(u, i, N) < 24)) continue;
+    taken.push(i);
+    const L = hw[i] + 62;
+    t.animals.push({ idx: i, s0: s, s, L, hare, spd: hare ? 150 : 95, span: 2 * L, state: 0, u: 0, wait: 0, x: 0, y: 0, lat: 0 });
+    break;
+  }
+  resetAnimals(t);
+  // Zäune außen an engen Kurven (mit leichter Kollision)
+  t.posts = [];
+  const turn = new Float32Array(N), sgn = new Float32Array(N);
+  for (let i = 0; i < N; i++) { const d = wrap(ang[(i + 2) % N] - ang[i]); turn[i] = Math.abs(d); sgn[i] = Math.sign(d); }
+  for (let i = 16; i < N - 30; i += 2) {
+    if (turn[i] < 0.14) continue;
+    const lat = -sgn[i] * (hw[i] + 36), p = at(i, lat);
+    if (t.tg.near(p.x, p.y, hw[i] + 22)) continue;   // liegt zu nah an einer anderen Strecke
+    t.posts.push({ x: p.x, y: p.y, idx: i });
+  }
+}
+function resetAnimals(t) { for (const a of t.animals) { a.s = a.s0; a.state = 0; a.u = 0; a.wait = 0; placeAnimal(t, a); } }
+function placeAnimal(t, a) {
+  a.lat = a.s * a.L * (1 - 2 * a.u);
+  a.x = t.px[a.idx] + t.nx[a.idx] * a.lat; a.y = t.py[a.idx] + t.ny[a.idx] * a.lat;
+}
+
+// Teiche (Lichtungen) neben der Strecke
+function placePonds(t) {
+  const { N, px, py, nx, ny, hw, ang } = t, rnd = mulberry32(t.seed * 71 + 3);
+  t.ponds = [];
+  const n = 1 + Math.round(N / 500);
+  for (let k = 0; k < n; k++) for (let tr = 0; tr < 40; tr++) {
+    const i = Math.floor(rnd() * N), side = rnd() < 0.5 ? -1 : 1, rx = 85 + rnd() * 50, ry = 55 + rnd() * 35;
+    const off = hw[i] + 110 + ry + rnd() * 40, x = px[i] + nx[i] * side * off, y = py[i] + ny[i] * side * off;
+    if (x < 260 || y < 260 || x > TEX - 260 || y > TEX - 260) continue;
+    if (t.tg.near(x, y, ry + ROAD_W / 2 + 60) || t.ponds.some(p => Math.hypot(p.x - x, p.y - y) < 420)) continue;
+    t.ponds.push({ x, y, rx, ry, ang: ang[i] });
+    break;
+  }
+}
+
+// Deko (Büsche, Steine, Farn, Stümpfe, Pilze, Schilf) – klein, nur nahe sichtbar
+function placeDecor(t) {
+  const rnd = mulberry32(t.seed * 41 + 9), N = t.N, out = [];
+  const gridD = makeGrid(24);
+  const inPond = (x, y, m) => t.ponds.some(p => ((x - p.x) / (p.rx + m)) ** 2 + ((y - p.y) / (p.ry + m)) ** 2 < 1);
+  const kinds = [0, 0, 1, 1, 2, 2, 3, 4];   // Busch, Stein, Farn, Stumpf, Pilz
+  const cap = Math.round(N * 0.55);
+  for (let tries = 0; tries < cap * 6 && out.length < cap; tries++) {
+    const i = Math.floor(rnd() * N), side = rnd() < 0.5 ? -1 : 1, off = t.hw[i] + 48 + rnd() * 300;
+    const x = t.px[i] + t.nx[i] * side * off, y = t.py[i] + t.ny[i] * side * off;
+    if (x < 40 || y < 40 || x > TEX - 40 || y > TEX - 40) continue;
+    if (t.tg.near(x, y, t.hw[i] + 42) || inPond(x, y, 6) || gridD.near(x, y, 18)) continue;
+    gridD.add(x, y);
+    out.push({ x, y, v: kinds[Math.floor(rnd() * kinds.length)], sz: 0.8 + rnd() * 0.5 });
+  }
+  for (const p of t.ponds) for (let q = 0; q < 9; q++) {   // Schilf am Teichrand
+    const a = rnd() * TAU, ca = Math.cos(p.ang), sa = Math.sin(p.ang), ex = Math.cos(a) * (p.rx + 12), ey = Math.sin(a) * (p.ry + 12);
+    out.push({ x: p.x + ex * ca - ey * sa, y: p.y + ex * sa + ey * ca, v: 5, sz: 0.9 + rnd() * 0.5 });
+  }
+  t.decor = out;
+}
+
 // Wald-Welt: Schlamm-/Waldweg-Abschnitte (schwammige Traktion) mit vereinzelten Pfützen (wirken wie Schleim)
 function placeMud(t) {
   const { N, px, py, nx, ny, hw } = t, rnd = mulberry32(t.seed * 97 + 5);
@@ -303,7 +428,7 @@ function placeMud(t) {
     if (t.mudSegs.some(s => a < s.b + gap && a + L > s.a - gap)) continue;
     t.mudSegs.push({ a, b: a + L });
     for (let i = a; i <= a + L; i++) t.mud[i] = Math.max(t.mud[i], Math.min(1, (i - a + 1) / 4, (a + L - i + 1) / 4));
-    const np = 1 + (rnd() < 0.4 ? 1 : 0);
+    const np = 1 + (rnd() < (t.weather === 'rain' ? 0.9 : 0.4) ? 1 : 0);
     for (let q = 0; q < np; q++) {
       const i = Math.round(a + L * (0.25 + 0.55 * rnd())), lat = (rnd() - 0.5) * 1.1 * hw[i], r = 26 + rnd() * 10;
       if (t.puddles.some(p => Math.abs(p.idx - i) < 8)) continue;
@@ -321,6 +446,29 @@ function buildTexture(t) {
   g.fillStyle = css(GRASS1); g.fillRect(0, 0, TEX, TEX);
   g.fillStyle = css(GRASS2);
   for (let ty = 0; ty < TEX / 64; ty++) for (let tx = 0; tx < TEX / 64; tx++) if ((tx + ty) & 1) g.fillRect(tx * 64, ty * 64, 64, 64);
+  {   // Bodenvariation: Flecken, Laub, Blumen, Grasbüschel (gleiche Zufallsfolge je Strecke)
+    const rg = mulberry32(t.seed * 7 + 5), A = TEX * TEX;
+    for (let n = 0; n < A / 42000; n++) {
+      g.fillStyle = rg() < 0.5 ? 'rgba(24,92,38,.20)' : 'rgba(110,190,80,.16)';
+      g.beginPath(); g.ellipse(rg() * TEX, rg() * TEX, 30 + rg() * 90, 20 + rg() * 60, rg() * 3, 0, TAU); g.fill();
+    }
+    const litter = ['#b5782f', '#9a5a22', '#c99a3c', '#7a4a1c'];
+    for (let n = 0; n < A / 7000; n++) { g.fillStyle = litter[(rg() * 4) | 0]; g.fillRect(rg() * TEX, rg() * TEX, 2 + rg() * 2, 2); }
+    g.fillStyle = 'rgba(20,80,30,.55)';
+    for (let n = 0; n < A / 9000; n++) { const x = rg() * TEX, y = rg() * TEX; g.fillRect(x, y, 1, 4); g.fillRect(x + 2, y + 1, 1, 3); g.fillRect(x - 2, y + 1, 1, 3); }
+    const flo = ['#ffffff', '#ffe14d', '#ff8fb8', '#c9a0ff'];
+    for (let n = 0; n < A / 30000; n++) { g.fillStyle = flo[(rg() * 4) | 0]; const x = rg() * TEX, y = rg() * TEX; g.fillRect(x, y, 3, 3); g.fillStyle = '#2a7a2a'; g.fillRect(x + 1, y + 3, 1, 2); }
+  }
+  for (const p of t.ponds) {   // Teiche
+    g.save(); g.translate(p.x, p.y); g.rotate(p.ang);
+    g.fillStyle = '#7a6a3a'; g.beginPath(); g.ellipse(0, 0, p.rx + 16, p.ry + 16, 0, 0, TAU); g.fill();
+    g.fillStyle = '#c9b27a'; g.beginPath(); g.ellipse(0, 0, p.rx + 9, p.ry + 9, 0, 0, TAU); g.fill();
+    g.fillStyle = '#2d6fae'; g.beginPath(); g.ellipse(0, 0, p.rx, p.ry, 0, 0, TAU); g.fill();
+    g.fillStyle = '#4a9bd4'; g.beginPath(); g.ellipse(-p.rx * 0.12, -p.ry * 0.15, p.rx * 0.78, p.ry * 0.7, 0, 0, TAU); g.fill();
+    g.fillStyle = '#8cc8ee'; g.beginPath(); g.ellipse(-p.rx * 0.3, -p.ry * 0.35, p.rx * 0.3, p.ry * 0.12, 0, 0, TAU); g.fill();
+    g.fillStyle = '#3f8f4a'; for (let q = 0; q < 4; q++) { g.beginPath(); g.ellipse(p.rx * (0.2 + q * 0.12), p.ry * (q % 2 ? 0.3 : -0.25), 7, 5, 0, 0, TAU); g.fill(); }
+    g.restore();
+  }
   const { N, px, py, ang, nx, ny, hw } = t;
   const hw0 = hw[0];
   // Band-Funktion (Quads ohne Lücken), ex = Zusatzbreite zur halben Streckenbreite
@@ -415,21 +563,32 @@ function buildTexture(t) {
 
 function hash2(a, b) { let h = (Math.imul(a | 0, 374761393) + Math.imul(b | 0, 668265263)) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; }
 function placeTrees(t) {
-  const rnd = mulberry32(t.seed * 31 + 7), trees = [];
-  const cap = Math.round(170 * (TEX / 2048) ** 2), maxTries = Math.round((cap * 900) / 170);
-  for (let tries = 0; tries < maxTries && trees.length < cap; tries++) {
-    const i = Math.floor(rnd() * t.N), side = rnd() < 0.5 ? -1 : 1;
-    const off = ROAD_W / 2 + 75 + rnd() * 280;
-    const x = t.px[i] + t.nx[i] * side * off, y = t.py[i] + t.ny[i] * side * off;
-    if (x < 40 || y < 40 || x > TEX - 40 || y > TEX - 40) continue;
-    let ok = true;
-    for (let j = 0; j < t.N && ok; j += 2) if (Math.hypot(x - t.px[j], y - t.py[j]) < ROAD_W / 2 + 60) ok = false;
-    for (let j = 0; j < trees.length && ok; j++) if (Math.hypot(x - trees[j].x, y - trees[j].y) < 45) ok = false;
-    if (ok) {   // Baumart nach Gebiet geclustert: Fichtenwald, Laubwald, Birkenhain
-      const h = hash2(Math.floor(x / 520), Math.floor(y / 520) + t.seed), q = rnd();
-      const v = h < 0.4 ? (q < 0.72 ? 0 : q < 0.9 ? 1 : 2) : h < 0.75 ? (q < 0.7 ? 1 : q < 0.85 ? 0 : 2) : (q < 0.65 ? 2 : q < 0.85 ? 1 : 0);
-      trees.push({ x, y, v, sz: 0.8 + rnd() * 0.45 });
-    }
+  const rnd = mulberry32(t.seed * 31 + 7), trees = [], N = t.N, sc = TEX / 2048;
+  const tgrid = makeGrid(40), gap = ROAD_W / 2 + 70;
+  const inPond = (x, y) => t.ponds.some(p => ((x - p.x) / (p.rx + 24)) ** 2 + ((y - p.y) / (p.ry + 24)) ** 2 < 1);
+  const kind = (x, y) => {   // Baumart nach Gebiet geclustert: Fichtenwald, Laubwald, Birkenhain
+    const h = hash2(Math.floor(x / 520), Math.floor(y / 520) + t.seed), q = rnd();
+    return h < 0.4 ? (q < 0.72 ? 0 : q < 0.9 ? 1 : 2) : h < 0.75 ? (q < 0.7 ? 1 : q < 0.85 ? 0 : 2) : (q < 0.65 ? 2 : q < 0.85 ? 1 : 0);
+  };
+  const put = (x, y, big) => {
+    if (x < 40 || y < 40 || x > TEX - 40 || y > TEX - 40) return;
+    if (t.tg.near(x, y, gap) || tgrid.near(x, y, 34) || inPond(x, y)) return;
+    tgrid.add(x, y);
+    trees.push({ x, y, v: kind(x, y), sz: (big ? 1 : 0.8) + rnd() * 0.4 });
+  };
+  // Baumreihe als Waldrand entlang der Strecke (dicht, zwei Reihen, mit Lücken)
+  for (let i = Math.floor(rnd() * 3); i < N; i += 3) for (const side of [-1, 1]) for (let row = 0; row < 2; row++) {
+    if (rnd() < (row ? 0.45 : 0.1)) continue;
+    const off = t.hw[i] + 92 + row * 48 + rnd() * 24;
+    put(t.px[i] + t.nx[i] * side * off, t.py[i] + t.ny[i] * side * off, true);
+  }
+  // wenige Einzelbäume dahinter
+  const cap = Math.round(30 * sc * sc);
+  for (let tries = 0, n = 0; tries < cap * 8 && n < cap; tries++) {
+    const i = Math.floor(rnd() * N), side = rnd() < 0.5 ? -1 : 1, off = ROAD_W / 2 + 190 + rnd() * 320;
+    const before = trees.length;
+    put(t.px[i] + t.nx[i] * side * off, t.py[i] + t.ny[i] * side * off, false);
+    if (trees.length > before) n++;
   }
   t.trees = trees;
 }
@@ -543,6 +702,68 @@ const treeSprites = [
   })(),
 ];
 
+// Wald-Sprites (alle per Canvas-Code gezeichnet)
+const forestSpr = (() => {
+  const mkc = (w, h, fn) => { const cv = document.createElement('canvas'); cv.width = w; cv.height = h; const g = cv.getContext('2d'); fn(g); return cv; };
+  const R = (g, c, x, y, w, h) => { g.fillStyle = c; g.fillRect(x, y, w, h); };
+  const disc = (g, cx, cy, r, colf) => { for (let y = -r; y <= r; y++) for (let x = -r; x <= r; x++) if (x * x + y * y <= r * r + 1) { g.fillStyle = colf(x, y); g.fillRect(cx + x, cy + y, 1, 1); } };
+  return {
+    log: mkc(26, 10, g => {
+      R(g, '#4a2e15', 1, 1, 24, 8); R(g, '#6b4423', 1, 1, 24, 6); R(g, '#8a5a2e', 2, 1, 22, 2);
+      R(g, '#3a2310', 4, 4, 5, 1); R(g, '#3a2310', 13, 5, 6, 1); R(g, '#5a3a1c', 9, 3, 4, 1);
+      R(g, '#d9b27a', 0, 2, 2, 6); R(g, '#a67c44', 0, 4, 2, 2); R(g, '#d9b27a', 24, 2, 2, 6); R(g, '#a67c44', 24, 4, 2, 2);
+    }),
+    bounce: mkc(18, 16, g => {
+      R(g, '#f1e6d0', 7, 8, 4, 8); R(g, '#c9b896', 10, 8, 1, 8); R(g, '#2a1a10', 6, 15, 6, 1);
+      for (let y = 0; y < 9; y++) { const w = Math.round(9 * Math.sqrt(1 - ((8 - y) / 9) ** 2)) * 2 + 1; R(g, y < 3 ? '#ef4a3a' : '#d62828', 9 - (w >> 1), y, w, 1); }
+      R(g, '#8f1414', 1, 8, 16, 1);
+      R(g, '#ffffff', 6, 2, 3, 2); R(g, '#ffffff', 11, 4, 3, 2); R(g, '#ffffff', 3, 6, 2, 2); R(g, '#ffffff', 14, 7, 1, 1);
+    }),
+    bush: mkc(18, 11, g => {
+      for (const [cx, cy, r] of [[5, 6, 4], [12, 6, 4], [9, 4, 4]]) disc(g, cx, cy, r, (x, y) => (x + y < -1 ? '#58b24a' : x + y < 2 ? '#3f9a3c' : '#2c7a30'));
+      R(g, '#1e5a24', 3, 10, 12, 1);
+    }),
+    rock: mkc(16, 11, g => {
+      disc(g, 8, 6, 5, (x, y) => (x + y < -2 ? '#b9bdc4' : x + y < 3 ? '#8f949c' : '#666b73'));
+      disc(g, 4, 8, 3, (x, y) => (x + y < 0 ? '#9ea3aa' : '#6f747c')); R(g, '#454950', 2, 10, 12, 1);
+    }),
+    fern: mkc(16, 12, g => {
+      for (let k = -3; k <= 3; k++) for (let j = 0; j < 8 - Math.abs(k); j++) { g.fillStyle = (j & 1) ? '#3f9a3c' : '#58b24a'; g.fillRect(8 + Math.round(k * (j / 3 + 0.3)), 11 - j, 1, 1); }
+      R(g, '#2c7a30', 8, 9, 1, 3);
+    }),
+    stump: mkc(12, 10, g => {
+      R(g, '#5a3a1c', 1, 3, 10, 6); R(g, '#7a5128', 2, 3, 3, 6); R(g, '#3a2310', 9, 3, 2, 6);
+      R(g, '#d9b27a', 1, 1, 10, 3); R(g, '#a67c44', 3, 2, 6, 1); R(g, '#a67c44', 5, 1, 2, 3); R(g, '#3a2310', 1, 9, 10, 1);
+    }),
+    shroom: mkc(9, 8, g => {
+      R(g, '#f1e6d0', 4, 4, 2, 4);
+      for (let y = 0; y < 4; y++) R(g, '#c0462c', 4 - y - 1 + (y === 0 ? 1 : 0), y, 2 * y + 2 + (y === 0 ? -2 : 0), 1);
+      R(g, '#ffe9c0', 3, 1, 1, 1); R(g, '#ffe9c0', 6, 2, 1, 1);
+    }),
+    reed: mkc(10, 18, g => {
+      for (const [x, h] of [[2, 14], [4, 18], [6, 15], [8, 12]]) { R(g, '#5f8f2e', x, 18 - h, 1, h); R(g, '#8a5a2e', x - (x & 1 ? 0 : 0), 18 - h, 1, 3); }
+      R(g, '#9ec04a', 3, 8, 1, 6); R(g, '#9ec04a', 7, 9, 1, 5);
+    }),
+    fence: mkc(30, 14, g => {
+      R(g, '#8a5a2e', 0, 4, 30, 2); R(g, '#8a5a2e', 0, 9, 30, 2); R(g, '#b07a40', 0, 4, 30, 1); R(g, '#b07a40', 0, 9, 30, 1);
+      for (const x of [2, 26]) { R(g, '#6b4423', x, 1, 3, 13); R(g, '#9a6a36', x, 1, 1, 13); R(g, '#3a2310', x, 13, 3, 1); }
+    }),
+    deer: mkc(22, 20, g => {
+      R(g, '#9a6a3a', 4, 7, 11, 5); R(g, '#e8d5b0', 5, 11, 9, 1); R(g, '#7a4f28', 5, 12, 1, 7); R(g, '#7a4f28', 7, 12, 1, 7); R(g, '#7a4f28', 12, 12, 1, 7); R(g, '#7a4f28', 14, 12, 1, 7);
+      R(g, '#3a2a1a', 5, 19, 1, 1); R(g, '#3a2a1a', 7, 19, 1, 1); R(g, '#3a2a1a', 12, 19, 1, 1); R(g, '#3a2a1a', 14, 19, 1, 1);
+      R(g, '#9a6a3a', 14, 3, 3, 5); R(g, '#9a6a3a', 15, 2, 4, 3); R(g, '#3a2a1a', 19, 3, 1, 2); R(g, '#222', 17, 3, 1, 1);
+      R(g, '#9a6a3a', 15, 1, 1, 2); R(g, '#d8c8a0', 16, 0, 1, 2); R(g, '#d8c8a0', 18, 0, 1, 2); R(g, '#d8c8a0', 17, 0, 1, 1);
+      R(g, '#ffffff', 3, 7, 1, 2); R(g, '#f0e0c0', 7, 8, 1, 1); R(g, '#f0e0c0', 10, 8, 1, 1); R(g, '#f0e0c0', 12, 9, 1, 1);
+    }),
+    hare: mkc(12, 10, g => {
+      R(g, '#a88a62', 2, 4, 7, 4); R(g, '#e6d6b8', 3, 7, 5, 1); R(g, '#a88a62', 8, 3, 3, 3); R(g, '#a88a62', 8, 0, 1, 3); R(g, '#a88a62', 10, 0, 1, 3);
+      R(g, '#f5f0e8', 0, 5, 2, 2); R(g, '#8a6c48', 3, 8, 2, 2); R(g, '#8a6c48', 7, 8, 2, 2); R(g, '#222', 10, 4, 1, 1);
+    }),
+  };
+})();
+const DECOR_SPR = [forestSpr.bush, forestSpr.rock, forestSpr.fern, forestSpr.stump, forestSpr.shroom, forestSpr.reed];
+const DECOR_W = [26, 24, 22, 20, 12, 16];
+
 const SHELL_ROWS = [
   '....kkkkkk....',
   '...kggggggk...',
@@ -618,7 +839,7 @@ let projs = [], drops = [], fx = [];
 let state = 'countdown', cdTime = 3.2, raceTime = 0, simTime = 0, paused = false, demo = false, mode = 'menu', raceDiff = 1;
 const cam = { x: 0, y: 0, ang: 0 };
 const input = { left: false, right: false, drift: false, itemTap: false };
-const stats = { use: {}, hits: 0, jumps: 0, crates: 0, pads: 0, boxes: 0 };
+const stats = { use: {}, hits: 0, jumps: 0, crates: 0, pads: 0, boxes: 0, logs: 0, bounces: 0, animals: 0 };
 
 function startRace(seed, o = {}) {
   seed = seed | 0 || 1;
@@ -631,6 +852,7 @@ function startRace(seed, o = {}) {
   projs = []; drops = []; fx = [];
   for (const b of track.boxes) { b.alive = true; b.t = 0; }
   for (const c of track.crates) { c.alive = true; c.t = 0; }
+  resetAnimals(track);
   karts = [];
   const slots = [];
   for (let r = 0; r < 3; r++) for (let c = 0; c < 2; c++) slots.push({ r, c });
@@ -933,6 +1155,49 @@ function updateWorld(dt) {
       }
     }
   }
+  const N = track.N;
+  for (const b of track.bouncers) if (b.t > 0) b.t -= dt;
+  for (const k of karts) {
+    k.logCd = (k.logCd || 0) - dt;
+    if (k.z > 10 || k.respawnT > 0) continue;
+    // Baumstämme: nicht zerstörbar, bremsen hart; mit Rampe oder Katzenmodus drüber
+    if (k.catT <= 0) for (const lg of track.logs) {
+      if (idxGap(k.idx, lg.idx, N) > 4) continue;
+      const dx = k.x - lg.x, dy = k.y - lg.y, c = Math.cos(lg.ang), s = Math.sin(lg.ang), lx = dx * c + dy * s, ly = -dx * s + dy * c;
+      if (Math.abs(lx) < 16 && Math.abs(ly) < lg.len / 2 + 8) {
+        const sg = lx >= 0 ? 1 : -1, push = 16 - Math.abs(lx);
+        k.x += c * sg * push; k.y += s * sg * push;
+        if (k.logCd <= 0) { k.vx *= 0.25; k.vy *= 0.25; k.boostT = 0; k.driftT = 0; stats.logs++; fx.push({ type: 'puff', x: k.x, y: k.y, t: 0, dur: 0.3, r: 26 }); }
+        k.logCd = 0.35;
+      }
+    }
+    // Wipp-Pilze
+    if (k.z === 0 && k.vz === 0 && k.rampCd <= 0) for (const b of track.bouncers) {
+      if (idxGap(k.idx, b.idx, N) > 3 || Math.hypot(k.x - b.x, k.y - b.y) > 22) continue;
+      k.vz = 230 + k.speed * 0.2; k.z = 0.1; stats.bounces++; b.t = 0.3;
+      fx.push({ type: 'puff', x: b.x, y: b.y, t: 0, dur: 0.3, r: 22 });
+      break;
+    }
+    // Zaun: weiche Bande
+    for (const p of track.posts) {
+      if (idxGap(k.idx, p.idx, N) > 5) continue;
+      const dx = k.x - p.x, dy = k.y - p.y, d = Math.hypot(dx, dy);
+      if (d < 22 && d > 0.01) { k.x += (dx / d) * (22 - d); k.y += (dy / d) * (22 - d); k.vx *= 0.9; k.vy *= 0.9; }
+    }
+  }
+  // Wildtiere
+  for (const a of track.animals) {
+    if (a.state === 0) {
+      for (const k of karts) { const di = (a.idx - k.idx + N) % N; if (di >= 8 && di <= 26) { a.state = 1; break; } }
+    } else if (a.state === 1) {
+      a.u += (dt * a.spd) / a.span;
+      if (a.u >= 1) { a.u = 1; a.state = 2; a.wait = 5; }
+      for (const k of karts) if (k.z < 8 && k.respawnT <= 0 && Math.hypot(k.x - a.x, k.y - a.y) < 20) {
+        if (k.catT <= 0 && hit(k, 'banana')) stats.animals++, fx.push({ type: 'puff', x: a.x, y: a.y, t: 0, dur: 0.3, r: 24 });
+      }
+    } else { a.wait -= dt; if (a.wait <= 0) { a.s = -a.s; a.state = 0; a.u = 0; } }
+    placeAnimal(track, a);
+  }
   for (const f of fx) f.t += dt;
   fx = fx.filter(f => f.t < f.dur);
 }
@@ -983,6 +1248,9 @@ function aiControl(k) {
     const di = (c.idx - k.idx + N) % N;
     if (di >= 2 && di <= 11) blocked.push(c.lat);
   }
+  for (const bn of track.bouncers) { const di = (bn.idx - k.idx + N) % N; if (di >= 2 && di <= 12) blocked.push(bn.lat - 10, bn.lat + 10); }
+  for (const lg of track.logs) { const di = (lg.idx - k.idx + N) % N; if (di >= 2 && di <= 14) blocked.push(lg.lat - 10, lg.lat + 10); }
+  for (const a of track.animals) if (a.state === 1) { const di = (a.idx - k.idx + N) % N; if (di >= 2 && di <= 12) blocked.push(a.lat - 12, a.lat + 12); }
   if (k.skill > 0.75) for (const pd of track.puddles) {   // leichte CPU fährt auch mal durch
     const di = (pd.idx - k.idx + N) % N;
     if (di >= 2 && di <= 16) blocked.push(pd.lat - 16, pd.lat + 16);
@@ -1293,6 +1561,8 @@ function renderHome() {
       <h3>CPU-Schwierigkeit</h3>${seg('diff', DIFF_NAMES)}
       <h3>Streckenlänge</h3>${seg('len', LEN_NAMES)}
       <h3>Streckenbreite</h3>${seg('wid', WID_NAMES)}
+      <h3>Grafik</h3>${seg('gfx', ['Auto', 'Hoch', 'Niedrig'])}
+      <h3>FPS-Anzeige</h3>${seg('fps', ['Aus', 'An'])}
       <p class="mut">Länge und Breite gelten für neue Strecken. „Lang“ braucht mehr Speicher und Ladezeit.</p>
       <div class="col"><button class="alt" data-a="back">Zurück</button></div>`;
   } else if (homeScreen === 'gp') {
@@ -1351,18 +1621,24 @@ homeEl.addEventListener('input', e => {
 });
 
 /* ================= Rendering ================= */
+let gfxLow = false, autoLow = false;
 function drawSky() {
+  const X = WX[track.weather];
   const g = ctx.createLinearGradient(0, 0, 0, HOR);
-  g.addColorStop(0, '#3b8fe0'); g.addColorStop(1, '#bfe8ff');
+  g.addColorStop(0, X.sky[0]); g.addColorStop(1, X.sky[1]);
   ctx.fillStyle = g; ctx.fillRect(0, 0, W, HOR + 1);
-  ctx.fillStyle = 'rgba(255,255,255,.85)';
+  if (X.sun) {
+    const sx = W / 2 + wrap(0.35 - cam.ang) * F;
+    if (sx > -30 && sx < W + 30) { ctx.fillStyle = 'rgba(255,240,190,.35)'; ctx.beginPath(); ctx.arc(sx, HOR - 14, 22, 0, TAU); ctx.fill(); ctx.fillStyle = '#fff6d0'; ctx.beginPath(); ctx.arc(sx, HOR - 14, 11, 0, TAU); ctx.fill(); }
+  }
+  ctx.fillStyle = X.rain ? 'rgba(120,130,140,.9)' : `rgba(255,255,255,${X.cloud})`;
   for (let c = 0; c < 7; c++) {
     const dx = wrap(c * 0.95 + 0.3 - cam.ang) * F, x = W / 2 + dx;
     if (x < -40 || x > W + 40) continue;
     const y = 18 + (c % 3) * 16;
     ctx.fillRect(x - 16, y, 32, 6); ctx.fillRect(x - 10, y - 4, 20, 5); ctx.fillRect(x - 22, y + 3, 14, 4);
   }
-  ctx.fillStyle = '#7fb8a4';
+  ctx.fillStyle = X.hill;
   for (let x = 0; x < W; x += 2) {
     const a = cam.ang + Math.atan((x - W / 2) / F);
     const h = 16 + 9 * Math.sin(a * 3 + 1) + 6 * Math.sin(a * 7 + 2) + 3 * Math.sin(a * 17);
@@ -1371,34 +1647,63 @@ function drawSky() {
 }
 
 function drawGround() {
-  const cs = Math.cos(cam.ang), sn = Math.sin(cam.ang), tex = track.tex32, rows = H - HOR - 1;
+  const cs = Math.cos(cam.ang), sn = Math.sin(cam.ang), tex = track.tex32, rows = H - HOR - 1, step = gfxLow ? 2 : 1;
+  const TN = TEXN, lim = TN - 1.01;
   for (let r = 0; r < rows; r++) {
     const dy = r + 1.5, k = CAM_H / dy, d = k * F, lat0 = (-W / 2) * k;
     let wx = (cam.x + cs * d - sn * lat0) * TS, wy = (cam.y + sn * d + cs * lat0) * TS;
-    const sx = -sn * k * TS, sy = cs * k * TS;
-    const o = r * W;
-    for (let x = 0; x < W; x++) {
-      const tx = wx | 0, ty = wy | 0;
-      g32[o + x] = (tx >= 0 && tx < TEXN && ty >= 0 && ty < TEXN) ? tex[ty * TEXN + tx] : (((tx >> 6) + (ty >> 6)) & 1 ? OOB2 : OOB1);
-      wx += sx; wy += sy;
+    const sx = -sn * k * TS, sy = cs * k * TS, o = r * W;
+    const ex = wx + sx * (W - 1), ey = wy + sy * (W - 1);
+    if (wx >= 0 && wy >= 0 && ex >= 0 && ey >= 0 && wx < lim && wy < lim && ex < lim && ey < lim) {   // Schnellpfad ohne Bounds-Checks
+      if (step === 1) for (let x = 0; x < W; x++) { g32[o + x] = tex[(wy | 0) * TN + (wx | 0)]; wx += sx; wy += sy; }
+      else for (let x = 0; x < W; x += 2) { const v = tex[(wy | 0) * TN + (wx | 0)]; g32[o + x] = v; g32[o + x + 1] = v; wx += sx * 2; wy += sy * 2; }
+    } else {
+      for (let x = 0; x < W; x++) {
+        const tx = wx | 0, ty = wy | 0;
+        g32[o + x] = (tx >= 0 && tx < TN && ty >= 0 && ty < TN) ? tex[ty * TN + tx] : (((tx >> 6) + (ty >> 6)) & 1 ? OOB2 : OOB1);
+        wx += sx; wy += sy;
+      }
     }
   }
   ctx.putImageData(groundImg, 0, HOR + 1);
-  const g = ctx.createLinearGradient(0, HOR, 0, HOR + 70);
-  g.addColorStop(0, 'rgba(191,232,255,1)'); g.addColorStop(1, 'rgba(191,232,255,0)');
-  ctx.fillStyle = g; ctx.fillRect(0, HOR, W, 70);
+  const X = WX[track.weather], f = X.fog, fh = X.fogH;
+  const g = ctx.createLinearGradient(0, HOR, 0, HOR + fh);
+  g.addColorStop(0, `rgba(${f[0]},${f[1]},${f[2]},1)`); g.addColorStop(1, `rgba(${f[0]},${f[1]},${f[2]},0)`);
+  ctx.fillStyle = g; ctx.fillRect(0, HOR, W, fh);
+}
+
+function drawRain() {
+  const n = gfxLow ? 26 : 60;
+  ctx.strokeStyle = 'rgba(225,235,255,.5)'; ctx.lineWidth = 1; ctx.beginPath();
+  for (let i = 0; i < n; i++) {
+    const x = ((((i * 0.618034) % 1) * W - simTime * 35) % W + W) % W, y = (((i * 0.754877) % 1) * H + simTime * 300 + i * 13) % H;
+    ctx.moveTo(x, y); ctx.lineTo(x - 3, y + 9);
+  }
+  ctx.stroke();
 }
 
 function drawSprites() {
   const cs = Math.cos(cam.ang), sn = Math.sin(cam.ang), list = [];
-  const add = (x, y, o) => {
+  const X = WX[track.weather], fogEnd = X.fogEnd, low = gfxLow;
+  const add = (x, y, o, mz) => {
     const rx = x - cam.x, ry = y - cam.y, z = rx * cs + ry * sn;
-    if (z < 14 || z > 1800) return;
+    if (z < 14 || z > (fogEnd ? Math.min(mz || 1800, fogEnd) : (mz || 1800))) return;
     const sx = W / 2 + (-rx * sn + ry * cs) * F / z;
     if (sx < -60 || sx > W + 60) return;
     o.z = z; o.sx = sx; list.push(o);
   };
-  for (const t of track.trees) add(t.x, t.y, { spr: treeSprites[t.v], w: TREE_W[t.v] * t.sz });
+  const tz = low ? 900 : 1500, dz = low ? 0 : 560;
+  for (const t of track.trees) add(t.x, t.y, t.o || (t.o = { spr: treeSprites[t.v], w: TREE_W[t.v] * t.sz }), tz);
+  if (dz) for (const d of track.decor) add(d.x, d.y, d.o || (d.o = { spr: DECOR_SPR[d.v], w: DECOR_W[d.v] * d.sz }), dz);
+  for (const p of track.posts) add(p.x, p.y, p.o || (p.o = { spr: forestSpr.fence, w: 32, shadow: 0 }), low ? 500 : 800);
+  for (const l of track.logs) add(l.x, l.y, l.o || (l.o = { spr: forestSpr.log, w: 62, shadow: 0.9 }));
+  for (const b of track.bouncers) add(b.x, b.y, { spr: forestSpr.bounce, w: 36 * (1 + Math.max(0, b.t || 0) * 0.5), shadow: 0.7 });
+  for (const a of track.animals) {
+    const hr = a.hare, mv = a.state === 1, o = { spr: hr ? forestSpr.hare : forestSpr.deer, w: hr ? 20 : 34, lift: mv ? Math.abs(Math.sin(simTime * (hr ? 16 : 11))) * (hr ? 7 : 4) : 0, shadow: 0.8 };
+    const dx_ = -track.nx[a.idx] * a.s, dy_ = -track.ny[a.idx] * a.s;   // Blickrichtung: zur Straße bzw. weiter in Laufrichtung
+    o.flip = (dx_ * -sn + dy_ * cs) < 0;
+    add(a.x, a.y, o, 1100);
+  }
   for (const b of track.boxes) if (b.alive) add(b.x, b.y, { spr: SPR.box, w: 30, lift: 10 + Math.sin(simTime * 3 + b.idx) * 3, shadow: 0.7 });
   for (const c of track.crates) if (c.alive) add(c.x, c.y, { spr: SPR.crate, w: 34, shadow: 1 });
   for (const d of drops) add(d.x, d.y, d.type === 'slime' ? { spr: SPR.slime, w: 46, flat: true } : { spr: SPR.banana, w: 22, shadow: 0.6 });
@@ -1427,6 +1732,7 @@ function drawSprites() {
       }
       continue;
     }
+    if (fogEnd) ctx.globalAlpha = clamp(1 - (it.z - 160) / (fogEnd - 160), 0.04, 1);
     let spr = it.spr, dw = it.w * s, dh = dw * spr.height / spr.width;
     const k = it.kart;
     if (k) {
@@ -1440,12 +1746,14 @@ function drawSprites() {
       ctx.fillStyle = 'rgba(0,0,0,.3)'; ctx.beginPath(); ctx.ellipse(it.sx, by, dw * 0.5 * sh, dw * 0.13 * sh, 0, 0, TAU); ctx.fill();
     }
     if (it.flat) { dh = dw * 0.3; ctx.drawImage(spr, it.sx - dw / 2, by - dh * 0.7, dw, dh); continue; }
-    ctx.drawImage(spr, it.sx - dw / 2, baseY - dh, dw, dh);
+    if (it.flip) { ctx.save(); ctx.translate(it.sx, 0); ctx.scale(-1, 1); ctx.drawImage(spr, -dw / 2, baseY - dh, dw, dh); ctx.restore(); }
+    else ctx.drawImage(spr, it.sx - dw / 2, baseY - dh, dw, dh);
     if (k && k.catT > 0) {
       const cw = 20 * s, ch = cw * SPR.cat.height / SPR.cat.width;
       ctx.drawImage(SPR.cat, it.sx - cw / 2, baseY - dh - ch - 2 * s, cw, ch);
     }
   }
+  ctx.globalAlpha = 1;
 }
 
 function text(s, x, y, size, align, col) {
@@ -1484,6 +1792,9 @@ function drawHUD() {
     text(n, W / 2, HOR + 60, 40, 'center', n === 'GO!' ? '#6dff6d' : '#fff');
   } else if (state === 'race' && raceTime < 0.8) text('GO!', W / 2, HOR + 60, 40, 'center', '#6dff6d');
   if (projs.some(p => p.type === 'blue' && p.target === player) && ((simTime * 6) | 0) % 2 === 0) text('!! BLAUER PANZER !!', W / 2, HOR + 28, 9, 'center', '#ff5a5a');
+  const wl = WX[track.weather].label;
+  if (wl && raceTime < 3) text(wl, W / 2, HOR + 76, 9, 'center', '#d8ecff');
+  if (settings.fps) text(`${fpsShow} fps${gfxLow ? ' (niedrig)' : ''}`, 6, 60, 8, 'left', '#9dff9d');
   if (player.respawnT > 0) text('ZURÜCK AUF DIE STRECKE', W / 2, HOR + 44, 9, 'center', '#ffe14d');
   if (player.catT > 0) {
     ctx.lineWidth = 3; ctx.strokeStyle = `hsl(${(simTime * 500) % 360},100%,60%)`; ctx.strokeRect(1.5, 1.5, W - 3, H - 3);
@@ -1493,7 +1804,11 @@ function drawHUD() {
 }
 
 function render() {
-  drawSky(); drawGround(); drawSprites(); drawHUD();
+  drawSky(); drawGround(); drawSprites();
+  const X = WX[track.weather];
+  if (X.tint) { ctx.globalCompositeOperation = 'multiply'; ctx.fillStyle = X.tint; ctx.fillRect(0, 0, W, H); ctx.globalCompositeOperation = 'source-over'; }
+  if (X.rain) drawRain();
+  drawHUD();
 }
 
 /* ================= Setup ================= */
@@ -1546,8 +1861,16 @@ if (AUTO || hc) {
 } else showHome();
 
 let last = performance.now();
+let fpsEMA = 16, slowT = 0, fpsShow = 60, fpsAcc = 0;
 function frame(now) {
-  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  const raw = Math.min(100, now - last);
+  const dt = Math.min(0.05, raw / 1000); last = now;
+  fpsEMA = fpsEMA * 0.93 + raw * 0.07; fpsAcc += raw;
+  if (fpsAcc > 500) { fpsShow = Math.round(1000 / fpsEMA); fpsAcc = 0; }
+  if (settings.gfx === 0 && !paused && state === 'race') {   // Auto: bei dauerhaft niedriger Bildrate abspecken
+    if (fpsEMA > 27) { slowT += raw / 1000; if (slowT > 2.5) autoLow = true; } else slowT = Math.max(0, slowT - raw / 1000);
+  }
+  gfxLow = settings.gfx === 2 || (settings.gfx === 0 && autoLow);
   if (!paused) update(dt);
   render();
   requestAnimationFrame(frame);
