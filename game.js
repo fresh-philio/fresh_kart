@@ -2,7 +2,7 @@
 /* Fresh Kart v0.0.3 – Mode-7-Prototyp
    Prozedurale Strecke, 6 Kart-Rennen, Items, Boost-Pads, Rampen, Kisten. */
 (() => {
-const VERSION = '0.1.1';
+const VERSION = '0.2.0';
 
 /* ================= Konfiguration ================= */
 const W = 216;                 // interne Renderbreite (Pixel-Look)
@@ -57,6 +57,12 @@ const wrap = a => { while (a > Math.PI) a -= TAU; while (a < -Math.PI) a += TAU;
 const pack = (r, g, b) => ((255 << 24) | (b << 16) | (g << 8) | r) >>> 0;
 const GRASS1 = [0x3f, 0x9b, 0x3a], GRASS2 = [0x37, 0x91, 0x33];
 const OOB1 = pack(...GRASS1), OOB2 = pack(...GRASS2);
+const PAL = {
+  forest: { g1: `rgb(${GRASS1})`, g2: `rgb(${GRASS2})`, oob: [OOB1, OOB2], shoulder: '#c2a46a', curbA: '#ececec', curbB: '#d62c2c', roadA: '#5b5d6e', roadB: '#545668', mid: '#e6e6f0',
+    mShoulder: '#6a5436', mCurbA: '#5b4529', mCurbB: '#52402a', mRoadA: '#7b5c3a', mRoadB: '#765837', rut: '#5a4028', ridge: '#8a6a44', dotA: '#4e3a22', dotB: '#8d6d46' },
+  desert: { g1: '#e1c385', g2: '#dbba7b', oob: [pack(0xe1, 0xc3, 0x85), pack(0xdb, 0xba, 0x7b)], shoulder: '#d0a862', curbA: '#efe3c2', curbB: '#c0583a', roadA: '#9a6c48', roadB: '#946642', mid: '#efe3c2',
+    mShoulder: '#e6cd92', mCurbA: '#e9d29a', mCurbB: '#e0c68a', mRoadA: '#eed9a0', mRoadB: '#e8d29a', rut: '#d2b57c', ridge: '#f6e7b8', dotA: '#c9a766', dotB: '#f8ecc4' },
+};
 const css = c => `rgb(${c[0]},${c[1]},${c[2]})`;
 
 function mulberry32(a) {
@@ -180,7 +186,7 @@ function blobControls(rnd, sc) {
   return out;
 }
 
-function makeTrack(seed, len, wid) {
+function makeTrack(seed, len, wid, world) {
   TEX = LEN_TEX[len]; ROAD_W = WID_W[wid];
   TEXN = Math.min(TEX, 4096); TS = TEXN / TEX;
   const sc = TEX / 2048, minR = Math.max(88, ROAD_W / 2 + 8);
@@ -226,7 +232,8 @@ function makeTrack(seed, len, wid) {
     const u = 0.5 + 0.25 * Math.sin((i * TAU * 3) / N + p1) + 0.25 * Math.sin((i * TAU * 7) / N + p2);
     hw[i] = (ROAD_W / 2) * (0.72 + 0.28 * u);
   }
-  const track = { seed, len, wid, N, px, py, ang, nx, ny, hw, fallback: !pts_ok, weather: weatherOf(seed) };
+  const track = { seed, len, wid, N, px, py, ang, nx, ny, hw, fallback: !pts_ok, world, weather: weatherOf(seed, world) };
+  if (world === 'desert') { const a0 = hash2(seed, 5) * TAU; track.pyr = [[a0, 78, 50], [a0 + 0.24, 52, 34], [a0 + 0.38, 34, 22], [a0 + 2.6 + hash2(seed, 6) * 1.5, 96, 60]]; }
   track.tg = makeGrid(200);
   for (let i = 0; i < N; i++) track.tg.add(px[i], py[i]);
   placeObjects(track);
@@ -304,7 +311,19 @@ const WX = {
   fog: { label: 'NEBEL', sky: ['#c3ccd3', '#e4e9ec'], hill: '#c2cfcf', fog: [226, 231, 234], fogH: 150, tint: 'rgb(238,240,242)', cloud: 0.5, fogEnd: 950, rain: 0 },
   rain: { label: 'REGEN', sky: ['#667585', '#a9b5bf'], hill: '#7a948f', fog: [170, 184, 194], fogH: 100, tint: 'rgb(190,202,220)', cloud: 0.75, fogEnd: 1500, rain: 1 },
 };
-function weatherOf(seed) { const r = hash2(seed, 77); return r < 0.4 ? 'day' : r < 0.6 ? 'morning' : r < 0.75 ? 'fog' : 'rain'; }
+Object.assign(WX, {
+  hot: { label: '', sky: ['#4a9be0', '#f4ead0'], dune: ['#e2b878', '#cf9f5c'], pyr: ['#ecd096', '#b98f55'], fog: [244, 226, 180], fogH: 80, tint: null, cloud: 0.3, fogEnd: 0, part: 0, sun: 1, sunY: 46 },
+  dawn: { label: 'MORGENROT', sky: ['#6a6fb8', '#ffc890'], dune: ['#cc9a78', '#b8825f'], pyr: ['#e0a880', '#a06a50'], fog: [255, 200, 150], fogH: 90, tint: 'rgb(255,222,190)', cloud: 0.4, fogEnd: 0, part: 0, sun: 1, sunY: 6 },
+  dusk: { label: 'ABENDROT', sky: ['#3a2f6a', '#ff8a50'], dune: ['#a8603c', '#8a4a34'], pyr: ['#c87a50', '#7a3e30'], fog: [255, 150, 90], fogH: 100, tint: 'rgb(255,196,156)', cloud: 0.3, fogEnd: 0, part: 0, sun: 1, sunY: 4 },
+  storm: { label: 'SANDSTURM', sky: ['#b8946a', '#e0c090'], dune: ['#c9a577', '#b8946a'], pyr: ['#d8bb8e', '#b9996c'], fog: [214, 184, 140], fogH: 170, tint: 'rgb(240,214,170)', cloud: 0, fogEnd: 850, part: 'sand' },
+});
+for (const k of ['day', 'morning', 'fog']) WX[k].part = 0;
+WX.rain.part = 'rain';
+function weatherOf(seed, world) {
+  const r = hash2(seed, 77);
+  if (world === 'desert') return r < 0.45 ? 'hot' : r < 0.6 ? 'dawn' : r < 0.8 ? 'dusk' : 'storm';
+  return r < 0.4 ? 'day' : r < 0.6 ? 'morning' : r < 0.75 ? 'fog' : 'rain';
+}
 
 function makeGrid(C) {
   const m = new Map();
@@ -340,11 +359,20 @@ function freeSpots(t, rnd, count, w, gap) {
 function placeHazards(t) {
   const { N, px, py, nx, ny, hw, ang } = t, rnd = mulberry32(t.seed * 131 + 17);
   const at = (i, lat) => ({ x: px[i] + nx[i] * lat, y: py[i] + ny[i] * lat });
-  // Baumstämme quer über die Strecke
-  t.logs = freeSpots(t, rnd, 1 + Math.round(N / 300), 2, N < 400 ? 5 : 9).map(i => {
-    const lat = (rnd() < 0.5 ? -1 : 1) * (hw[i] - 30), p = at(i, lat);   // Stamm hängt an einer Seite, die andere bleibt als Durchfahrt offen
-    return { x: p.x, y: p.y, idx: i, lat, ang: ang[i], len: 52 };
-  });
+  const desert = t.world === 'desert';
+  // Wald: Baumstämme schräg über die Strecke (Karts rutschen zur offenen Seite ab); Wüste: Treibsand-Felder
+  t.logs = []; t.sands = [];
+  const spots = freeSpots(t, rnd, 1 + Math.round(N / 300), desert ? 3 : 2, N < 400 ? 5 : 9);
+  for (const i of spots) {
+    const sd = rnd() < 0.5 ? -1 : 1;   // Hindernis hängt an einer Seite, die andere bleibt als Durchfahrt offen
+    if (desert) {
+      const lat = sd * (hw[i] - 28), p = at(i, lat);
+      t.sands.push({ x: p.x, y: p.y, idx: i, lat, ang: ang[i], rx: 64, ry: 36 });
+    } else {
+      const lat = sd * (hw[i] - 30), p = at(i, lat);
+      t.logs.push({ x: p.x, y: p.y, idx: i, lat, ang: ang[i] + sd * 0.4, tilt: sd, len: 52 });
+    }
+  }
   // Wipp-Pilze am Streckenrand
   t.bouncers = freeSpots(t, rnd, 1 + Math.round(N / 350), 2, N < 400 ? 6 : 12).map(i => {
     const lat = (rnd() < 0.5 ? -1 : 1) * hw[i] * (0.5 + rnd() * 0.25), p = at(i, lat);
@@ -358,7 +386,7 @@ function placeHazards(t) {
     if (taken.some(u => idxGap(u, i, N) < 24)) continue;
     taken.push(i);
     const L = hw[i] + 62;
-    t.animals.push({ idx: i, s0: s, s, L, hare, spd: hare ? 150 : 95, span: 2 * L, state: 0, u: 0, wait: 0, x: 0, y: 0, lat: 0 });
+    t.animals.push({ idx: i, s0: s, s, L, hare, spd: hare ? (desert ? 170 : 150) : (desert ? 75 : 95), span: 2 * L, state: 0, u: 0, wait: 0, x: 0, y: 0, lat: 0 });
     break;
   }
   resetAnimals(t);
@@ -368,7 +396,7 @@ function placeHazards(t) {
   for (let i = 0; i < N; i++) { const d = wrap(ang[(i + 2) % N] - ang[i]); turn[i] = Math.abs(d); sgn[i] = Math.sign(d); }
   for (let i = 16; i < N - 30; i += 2) {
     if (turn[i] < 0.14) continue;
-    const lat = -sgn[i] * (hw[i] + 36), p = at(i, lat);
+    const lat = -sgn[i] * (hw[i] + 44), p = at(i, lat);
     if (t.tg.near(p.x, p.y, hw[i] + 22)) continue;   // liegt zu nah an einer anderen Strecke
     t.posts.push({ x: p.x, y: p.y, idx: i });
   }
@@ -399,8 +427,9 @@ function placeDecor(t) {
   const rnd = mulberry32(t.seed * 41 + 9), N = t.N, out = [];
   const gridD = makeGrid(24);
   const inPond = (x, y, m) => t.ponds.some(p => ((x - p.x) / (p.rx + m)) ** 2 + ((y - p.y) / (p.ry + m)) ** 2 < 1);
-  const kinds = [0, 0, 1, 1, 2, 2, 3, 4];   // Busch, Stein, Farn, Stumpf, Pilz
-  const cap = Math.round(N * 0.55);
+  const desert = t.world === 'desert';
+  const kinds = desert ? [0, 0, 1, 1, 2, 3, 4, 4, 5] : [0, 0, 1, 1, 2, 2, 3, 4];   // Wald: Busch, Stein, Farn, Stumpf, Pilz / Wüste: Stein, Steppenhexe, Kaktus, Schädel, Gras, Säule
+  const cap = Math.round(N * (desert ? 0.4 : 0.55));
   for (let tries = 0; tries < cap * 6 && out.length < cap; tries++) {
     const i = Math.floor(rnd() * N), side = rnd() < 0.5 ? -1 : 1, off = t.hw[i] + 48 + rnd() * 300;
     const x = t.px[i] + t.nx[i] * side * off, y = t.py[i] + t.ny[i] * side * off;
@@ -409,9 +438,15 @@ function placeDecor(t) {
     gridD.add(x, y);
     out.push({ x, y, v: kinds[Math.floor(rnd() * kinds.length)], sz: 0.8 + rnd() * 0.5 });
   }
-  for (const p of t.ponds) for (let q = 0; q < 9; q++) {   // Schilf am Teichrand
+  if (!desert) for (const p of t.ponds) for (let q = 0; q < 9; q++) {   // Schilf am Teichrand
     const a = rnd() * TAU, ca = Math.cos(p.ang), sa = Math.sin(p.ang), ex = Math.cos(a) * (p.rx + 12), ey = Math.sin(a) * (p.ry + 12);
     out.push({ x: p.x + ex * ca - ey * sa, y: p.y + ex * sa + ey * ca, v: 5, sz: 0.9 + rnd() * 0.5 });
+  }
+  if (desert && N > 420) for (let tr = 0; tr < 60; tr++) {   // Sphinx als Wahrzeichen
+    const i = Math.floor(rnd() * N), side = rnd() < 0.5 ? -1 : 1, off = t.hw[i] + 170 + rnd() * 120;
+    const x = t.px[i] + t.nx[i] * side * off, y = t.py[i] + t.ny[i] * side * off;
+    if (x < 200 || y < 200 || x > TEX - 200 || y > TEX - 200 || t.tg.near(x, y, t.hw[i] + 140) || inPond(x, y, 60)) continue;
+    out.push({ x, y, v: 7, sz: 1 }); break;
   }
   t.decor = out;
 }
@@ -428,7 +463,7 @@ function placeMud(t) {
     if (t.mudSegs.some(s => a < s.b + gap && a + L > s.a - gap)) continue;
     t.mudSegs.push({ a, b: a + L });
     for (let i = a; i <= a + L; i++) t.mud[i] = Math.max(t.mud[i], Math.min(1, (i - a + 1) / 4, (a + L - i + 1) / 4));
-    const np = 1 + (rnd() < (t.weather === 'rain' ? 0.9 : 0.4) ? 1 : 0);
+    const np = t.world === 'desert' ? 0 : 1 + (rnd() < (t.weather === 'rain' ? 0.9 : 0.4) ? 1 : 0);
     for (let q = 0; q < np; q++) {
       const i = Math.round(a + L * (0.25 + 0.55 * rnd())), lat = (rnd() - 0.5) * 1.1 * hw[i], r = 26 + rnd() * 10;
       if (t.puddles.some(p => Math.abs(p.idx - i) < 8)) continue;
@@ -443,10 +478,23 @@ function buildTexture(t) {
   const c = document.createElement('canvas'); c.width = c.height = TEXN;
   const g = c.getContext('2d');
   g.scale(TS, TS);
-  g.fillStyle = css(GRASS1); g.fillRect(0, 0, TEX, TEX);
-  g.fillStyle = css(GRASS2);
+  const D = t.world === 'desert', P = PAL[t.world];
+  g.fillStyle = P.g1; g.fillRect(0, 0, TEX, TEX);
+  g.fillStyle = P.g2;
   for (let ty = 0; ty < TEX / 64; ty++) for (let tx = 0; tx < TEX / 64; tx++) if ((tx + ty) & 1) g.fillRect(tx * 64, ty * 64, 64, 64);
-  {   // Bodenvariation: Flecken, Laub, Blumen, Grasbüschel (gleiche Zufallsfolge je Strecke)
+  if (D) {   // Wüstenboden: Dünenflächen, Rippel, Kiesel, trockene Büschel
+    const rg = mulberry32(t.seed * 7 + 5), A = TEX * TEX;
+    for (let n = 0; n < A / 38000; n++) {
+      g.fillStyle = rg() < 0.5 ? 'rgba(255,238,185,.22)' : 'rgba(170,115,55,.14)';
+      g.beginPath(); g.ellipse(rg() * TEX, rg() * TEX, 50 + rg() * 130, 18 + rg() * 50, rg() * 3, 0, TAU); g.fill();
+    }
+    g.strokeStyle = 'rgba(150,100,45,.32)'; g.lineWidth = 1.5;
+    for (let n = 0; n < A / 5500; n++) { const x = rg() * TEX, y = rg() * TEX, l = 8 + rg() * 14; g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x + l / 2, y - 3, x + l, y); g.stroke(); }
+    const peb = ['#b09870', '#8a7a5a', '#c8b48a'];
+    for (let n = 0; n < A / 9000; n++) { g.fillStyle = peb[(rg() * 3) | 0]; g.fillRect(rg() * TEX, rg() * TEX, 2, 2); }
+    g.fillStyle = 'rgba(130,115,50,.6)';
+    for (let n = 0; n < A / 24000; n++) { const x = rg() * TEX, y = rg() * TEX; g.fillRect(x, y, 1, 3); g.fillRect(x + 2, y + 1, 1, 2); g.fillRect(x - 2, y + 1, 1, 2); }
+  } else {   // Bodenvariation: Flecken, Laub, Blumen, Grasbüschel (gleiche Zufallsfolge je Strecke)
     const rg = mulberry32(t.seed * 7 + 5), A = TEX * TEX;
     for (let n = 0; n < A / 42000; n++) {
       g.fillStyle = rg() < 0.5 ? 'rgba(24,92,38,.20)' : 'rgba(110,190,80,.16)';
@@ -459,7 +507,17 @@ function buildTexture(t) {
     const flo = ['#ffffff', '#ffe14d', '#ff8fb8', '#c9a0ff'];
     for (let n = 0; n < A / 30000; n++) { g.fillStyle = flo[(rg() * 4) | 0]; const x = rg() * TEX, y = rg() * TEX; g.fillRect(x, y, 3, 3); g.fillStyle = '#2a7a2a'; g.fillRect(x + 1, y + 3, 1, 2); }
   }
-  for (const p of t.ponds) {   // Teiche
+  if (D) for (const p of t.ponds) {   // Oasen
+    g.save(); g.translate(p.x, p.y); g.rotate(p.ang);
+    g.fillStyle = '#6aa84a'; g.beginPath(); g.ellipse(0, 0, p.rx + 42, p.ry + 42, 0, 0, TAU); g.fill();
+    g.fillStyle = '#4f9040'; g.beginPath(); g.ellipse(0, 0, p.rx + 28, p.ry + 28, 0, 0, TAU); g.fill();
+    g.fillStyle = '#c9b27a'; g.beginPath(); g.ellipse(0, 0, p.rx + 9, p.ry + 9, 0, 0, TAU); g.fill();
+    g.fillStyle = '#2a8cc4'; g.beginPath(); g.ellipse(0, 0, p.rx, p.ry, 0, 0, TAU); g.fill();
+    g.fillStyle = '#4cb4e4'; g.beginPath(); g.ellipse(-p.rx * 0.12, -p.ry * 0.15, p.rx * 0.78, p.ry * 0.7, 0, 0, TAU); g.fill();
+    g.fillStyle = '#bfeaff'; g.beginPath(); g.ellipse(-p.rx * 0.3, -p.ry * 0.35, p.rx * 0.3, p.ry * 0.12, 0, 0, TAU); g.fill();
+    g.restore();
+  }
+  for (const p of (D ? [] : t.ponds)) {   // Teiche
     g.save(); g.translate(p.x, p.y); g.rotate(p.ang);
     g.fillStyle = '#7a6a3a'; g.beginPath(); g.ellipse(0, 0, p.rx + 16, p.ry + 16, 0, 0, TAU); g.fill();
     g.fillStyle = '#c9b27a'; g.beginPath(); g.ellipse(0, 0, p.rx + 9, p.ry + 9, 0, 0, TAU); g.fill();
@@ -483,9 +541,9 @@ function buildTexture(t) {
     g.closePath(); g.fill(); g.stroke();
   };
   const M = t.mud, mud = i => M[i] > 0.5;
-  for (let i = 0; i < N; i++) band(i, 23, mud(i) ? '#6a5436' : '#c2a46a');
-  for (let i = 0; i < N; i++) band(i, 9, mud(i) ? (((i >> 1) & 1) ? '#5b4529' : '#52402a') : ((i >> 1) & 1) ? '#ececec' : '#d62c2c');
-  for (let i = 0; i < N; i++) band(i, 0, mud(i) ? (((i / 3) | 0) & 1 ? '#7b5c3a' : '#765837') : ((i / 3) | 0) & 1 ? '#5b5d6e' : '#545668');
+  for (let i = 0; i < N; i++) band(i, 23, mud(i) ? P.mShoulder : P.shoulder);
+  for (let i = 0; i < N; i++) band(i, 9, mud(i) ? (((i >> 1) & 1) ? P.mCurbA : P.mCurbB) : ((i >> 1) & 1) ? P.curbA : P.curbB);
+  for (let i = 0; i < N; i++) band(i, 0, mud(i) ? (((i / 3) | 0) & 1 ? P.mRoadA : P.mRoadB) : ((i / 3) | 0) & 1 ? P.roadA : P.roadB);
   // Schlamm: Fahrspuren, Mittelrücken, Flecken
   const lat = (i, f0, f1, col) => {
     const j = (i + 1) % N, a0 = hw[i] * f0, a1 = hw[i] * f1, b0 = hw[j] * f0, b1 = hw[j] * f1;
@@ -497,11 +555,11 @@ function buildTexture(t) {
   };
   const rm = mulberry32(t.seed * 13 + 1);
   for (let i = 0; i < N; i++) if (mud(i)) {
-    lat(i, -0.55, -0.3, '#5a4028'); lat(i, 0.3, 0.55, '#5a4028');
-    lat(i, -0.1, 0.1, '#8a6a44');
+    lat(i, -0.55, -0.3, P.rut); lat(i, 0.3, 0.55, P.rut);
+    lat(i, -0.1, 0.1, P.ridge);
     for (let q = 0; q < 3; q++) {
       const l = (rm() * 2 - 1) * hw[i] * 0.95, r = 2 + rm() * 4;
-      g.fillStyle = rm() < 0.6 ? '#4e3a22' : '#8d6d46';
+      g.fillStyle = rm() < 0.6 ? P.dotA : P.dotB;
       g.beginPath(); g.ellipse(px[i] + nx[i] * l, py[i] + ny[i] * l, r * 1.4, r, 0, 0, TAU); g.fill();
     }
   }
@@ -514,8 +572,17 @@ function buildTexture(t) {
     g.fillStyle = '#d6ecfa'; g.beginPath(); g.ellipse(-p.r * 0.35, -p.r * 0.3, p.r * 0.25, p.r * 0.12, 0, 0, TAU); g.fill();
     g.restore();
   }
+  for (const sd of t.sands) {   // Treibsand-Felder
+    g.save(); g.translate(sd.x, sd.y); g.rotate(sd.ang);
+    const E = (rx, ry, c) => { g.fillStyle = c; g.beginPath(); g.ellipse(0, 0, rx, ry, 0, 0, TAU); g.fill(); };
+    E(sd.rx + 9, sd.ry + 9, '#8a6a3a'); E(sd.rx + 3, sd.ry + 3, '#b79052'); E(sd.rx, sd.ry, '#7a5a2c');
+    g.strokeStyle = '#c9a566'; g.lineWidth = 2;
+    for (const f of [0.78, 0.52, 0.28]) { g.beginPath(); g.ellipse(0, 0, sd.rx * f, sd.ry * f, 0, 0, TAU); g.stroke(); }
+    g.fillStyle = '#d9bc80'; for (const [bx, by] of [[-0.4, 0.2], [0.3, -0.3], [0.1, 0.35], [-0.15, -0.2]]) { g.beginPath(); g.ellipse(sd.rx * bx, sd.ry * by, 3, 2, 0, 0, TAU); g.fill(); }
+    g.restore();
+  }
   // Mittelstrich
-  g.strokeStyle = '#e6e6f0'; g.lineWidth = 3; g.lineCap = 'butt';
+  g.strokeStyle = P.mid; g.lineWidth = 3; g.lineCap = 'butt';
   for (let i = 0; i < N; i++) if (i % 6 < 3 && !mud(i)) {
     const j = (i + 1) % N;
     g.beginPath(); g.moveTo(px[i], py[i]); g.lineTo(px[j], py[j]); g.stroke();
@@ -566,8 +633,10 @@ function placeTrees(t) {
   const rnd = mulberry32(t.seed * 31 + 7), trees = [], N = t.N, sc = TEX / 2048;
   const tgrid = makeGrid(40), gap = ROAD_W / 2 + 70;
   const inPond = (x, y) => t.ponds.some(p => ((x - p.x) / (p.rx + 24)) ** 2 + ((y - p.y) / (p.ry + 24)) ** 2 < 1);
-  const kind = (x, y) => {   // Baumart nach Gebiet geclustert: Fichtenwald, Laubwald, Birkenhain
+  const desert = t.world === 'desert';
+  const kind = (x, y) => {   // Baumart nach Gebiet geclustert: Fichtenwald, Laubwald, Birkenhain / Palmenhain, Kakteenfeld
     const h = hash2(Math.floor(x / 520), Math.floor(y / 520) + t.seed), q = rnd();
+    if (desert) return h < 0.45 ? (q < 0.65 ? 0 : q < 0.85 ? 1 : 2) : (q < 0.5 ? 1 : q < 0.8 ? 2 : 0);
     return h < 0.4 ? (q < 0.72 ? 0 : q < 0.9 ? 1 : 2) : h < 0.75 ? (q < 0.7 ? 1 : q < 0.85 ? 0 : 2) : (q < 0.65 ? 2 : q < 0.85 ? 1 : 0);
   };
   const put = (x, y, big) => {
@@ -576,6 +645,18 @@ function placeTrees(t) {
     tgrid.add(x, y);
     trees.push({ x, y, v: kind(x, y), sz: (big ? 1 : 0.8) + rnd() * 0.4 });
   };
+  if (desert) {   // vereinzelte Palmen und Kakteen, dichter nur an Oasen
+    for (let i = Math.floor(rnd() * 9); i < N; i += 9) for (const side of [-1, 1]) {
+      if (rnd() < 0.45) continue;
+      const off = t.hw[i] + 80 + rnd() * 140;
+      put(t.px[i] + t.nx[i] * side * off, t.py[i] + t.ny[i] * side * off, true);
+    }
+    for (const p of t.ponds) for (let q = 0; q < 8; q++) {
+      const a = (q / 8) * TAU + rnd() * 0.5, ca = Math.cos(p.ang), sa = Math.sin(p.ang), ex = Math.cos(a) * (p.rx + 46), ey = Math.sin(a) * (p.ry + 46);
+      const x = p.x + ex * ca - ey * sa, y = p.y + ex * sa + ey * ca;
+      if (x > 40 && y > 40 && x < TEX - 40 && y < TEX - 40 && !t.tg.near(x, y, gap)) trees.push({ x, y, v: 0, sz: 1 + rnd() * 0.3 });
+    }
+  } else
   // Baumreihe als Waldrand entlang der Strecke (dicht, zwei Reihen, mit Lücken)
   for (let i = Math.floor(rnd() * 3); i < N; i += 3) for (const side of [-1, 1]) for (let row = 0; row < 2; row++) {
     if (rnd() < (row ? 0.45 : 0.1)) continue;
@@ -583,9 +664,9 @@ function placeTrees(t) {
     put(t.px[i] + t.nx[i] * side * off, t.py[i] + t.ny[i] * side * off, true);
   }
   // wenige Einzelbäume dahinter
-  const cap = Math.round(30 * sc * sc);
+  const cap = Math.round((desert ? 16 : 30) * sc * sc);
   for (let tries = 0, n = 0; tries < cap * 8 && n < cap; tries++) {
-    const i = Math.floor(rnd() * N), side = rnd() < 0.5 ? -1 : 1, off = ROAD_W / 2 + 190 + rnd() * 320;
+    const i = Math.floor(rnd() * N), side = rnd() < 0.5 ? -1 : 1, off = ROAD_W / 2 + 190 + rnd() * (desert ? 520 : 320);
     const before = trees.length;
     put(t.px[i] + t.nx[i] * side * off, t.py[i] + t.ny[i] * side * off, false);
     if (trees.length > before) n++;
@@ -763,6 +844,118 @@ const forestSpr = (() => {
 })();
 const DECOR_SPR = [forestSpr.bush, forestSpr.rock, forestSpr.fern, forestSpr.stump, forestSpr.shroom, forestSpr.reed];
 const DECOR_W = [26, 24, 22, 20, 12, 16];
+// Wüsten-Sprites (Canvas-Code)
+const desertSpr = (() => {
+  const mkc = (w, h, fn) => { const cv = document.createElement('canvas'); cv.width = w; cv.height = h; const g = cv.getContext('2d'); fn(g); return cv; };
+  const R = (g, c, x, y, w, h) => { g.fillStyle = c; g.fillRect(x, y, w, h); };
+  const disc = (g, cx, cy, r, colf) => { for (let y = -r; y <= r; y++) for (let x = -r; x <= r; x++) if (x * x + y * y <= r * r + 1) { g.fillStyle = colf(x, y); g.fillRect(cx + x, cy + y, 1, 1); } };
+  return {
+    palm: mkc(28, 40, g => {
+      for (let y = 39; y >= 10; y--) { const x = 12 + Math.round(2.2 * Math.sin((39 - y) / 9)); R(g, (y % 4 < 2) ? '#8a5a2e' : '#6b4423', x, y, 3, 1); R(g, '#a8763c', x, y, 1, 1); }
+      R(g, '#4a2e15', 10, 38, 7, 2);
+      const cx = 14, cy = 10;
+      for (const dir of [-1, 1]) for (const t0 of [1.0, 0.45, -0.1]) for (let i = 0; i <= 12; i++) {
+        const t = i / 12, x = cx + dir * t * 12, y = cy - 9 * t0 * t + 15 * t * t;
+        R(g, i & 1 ? '#2f8f3a' : '#58b24a', Math.round(x), Math.round(y), 2, 2);
+        if (i > 3 && i < 11 && i % 2) R(g, '#2a7a32', Math.round(x), Math.round(y) + 2, 1, 1);
+      }
+      for (let i = 0; i < 6; i++) { R(g, '#58b24a', cx - 1 + (i % 2), cy - i, 2, 1); }
+      R(g, '#5a3a1c', 12, 12, 2, 2); R(g, '#5a3a1c', 15, 12, 2, 2);
+    }),
+    cactus: mkc(20, 34, g => {
+      R(g, '#3e8c4a', 8, 5, 5, 29); R(g, '#3e8c4a', 9, 3, 3, 2); R(g, '#5fae5e', 9, 5, 1, 29); R(g, '#2a6a38', 12, 5, 1, 29);
+      R(g, '#3e8c4a', 3, 17, 6, 3); R(g, '#3e8c4a', 3, 9, 3, 9); R(g, '#5fae5e', 4, 9, 1, 9); R(g, '#2a6a38', 5, 10, 1, 8);
+      R(g, '#3e8c4a', 12, 21, 6, 3); R(g, '#3e8c4a', 15, 13, 3, 9); R(g, '#5fae5e', 16, 13, 1, 9); R(g, '#2a6a38', 17, 14, 1, 8);
+      for (const [x, y] of [[8, 10], [12, 14], [9, 20], [12, 26], [4, 12], [16, 16], [10, 30]]) R(g, '#e8e0b0', x, y, 1, 1);
+      R(g, '#ff7aa8', 9, 1, 3, 2);
+    }),
+    barrel: mkc(14, 13, g => {
+      disc(g, 7, 7, 5, (x, y) => (x + y < -2 ? '#5fae5e' : x + y < 3 ? '#3e8c4a' : '#2a6a38'));
+      for (const x of [-3, 0, 3]) R(g, '#245a30', 7 + x, 3, 1, 9);
+      R(g, '#ffd84a', 6, 1, 3, 2); R(g, '#fff2a0', 7, 1, 1, 1);
+      for (const [x, y] of [[4, 5], [9, 6], [6, 9], [10, 9]]) R(g, '#e8e0b0', x, y, 1, 1);
+      R(g, '#6b4a2a', 3, 12, 8, 1);
+    }),
+    camel: mkc(34, 28, g => {
+      R(g, '#a8804c', 7, 18, 2, 9); R(g, '#a8804c', 11, 18, 2, 9); R(g, '#a8804c', 20, 18, 2, 9); R(g, '#a8804c', 24, 18, 2, 9);
+      R(g, '#6a4a2a', 7, 26, 2, 2); R(g, '#6a4a2a', 11, 26, 2, 2); R(g, '#6a4a2a', 20, 26, 2, 2); R(g, '#6a4a2a', 24, 26, 2, 2);
+      R(g, '#c49a62', 6, 11, 21, 8); R(g, '#a8804c', 6, 18, 21, 1); R(g, '#d8b47a', 8, 11, 8, 2);
+      disc(g, 15, 9, 3, (x, y) => (y < 0 ? '#d8b47a' : '#c49a62'));
+      R(g, '#c0392b', 11, 9, 9, 3); R(g, '#f1c40f', 11, 11, 9, 1); R(g, '#7a1f16', 11, 12, 9, 1);
+      R(g, '#c49a62', 26, 6, 3, 8); R(g, '#c49a62', 27, 3, 3, 4); R(g, '#c49a62', 27, 1, 6, 4); R(g, '#b88a52', 31, 2, 2, 3);
+      R(g, '#222', 29, 2, 1, 1); R(g, '#a8804c', 27, 1, 1, 1);
+      R(g, '#a8804c', 5, 11, 1, 6); R(g, '#6a4a2a', 4, 16, 2, 2);
+    }),
+    lizard: mkc(16, 8, g => {
+      R(g, '#6a9a3a', 3, 3, 9, 3); R(g, '#8ab84a', 4, 3, 7, 1); R(g, '#6a9a3a', 12, 2, 3, 3); R(g, '#222', 13, 3, 1, 1);
+      R(g, '#6a9a3a', 0, 5, 3, 1); R(g, '#5a8a30', 1, 4, 2, 1);
+      R(g, '#4a7a28', 4, 6, 1, 2); R(g, '#4a7a28', 6, 6, 1, 2); R(g, '#4a7a28', 9, 6, 1, 2); R(g, '#4a7a28', 11, 6, 1, 2);
+    }),
+    agave: mkc(20, 18, g => {
+      for (let k = -5; k <= 5; k++) for (let i = 0; i < 9; i++) {
+        const x = 10 + Math.round(k * i * 0.27), y = 17 - i + Math.round(Math.abs(k) * i * 0.03);
+        R(g, (k & 1) ? '#5aa08a' : '#3d8068', x, y, 2, 1);
+      }
+      R(g, '#2a6a58', 8, 15, 4, 3); R(g, '#c8e8d8', 10, 9, 1, 1);
+      R(g, '#e8c84a', 9, 3, 2, 8); R(g, '#ffd84a', 8, 0, 4, 4); R(g, '#fff2a0', 9, 1, 1, 1);
+    }),
+    wall: mkc(32, 15, g => {
+      R(g, '#d9b97a', 0, 2, 32, 13); R(g, '#ecd49e', 0, 0, 32, 3); R(g, '#a8864a', 0, 14, 32, 1);
+      R(g, '#b8965a', 0, 7, 32, 1); R(g, '#b8965a', 0, 11, 32, 1);
+      for (const x of [6, 18, 29]) R(g, '#b8965a', x, 3, 1, 4);
+      for (const x of [2, 12, 24]) R(g, '#b8965a', x, 8, 1, 3);
+      R(g, '#c8a468', 0, 12, 32, 2); R(g, '#f6e4b4', 1, 1, 8, 1);
+    }),
+    rock: mkc(18, 12, g => {
+      disc(g, 9, 7, 5, (x, y) => (x + y < -2 ? '#e8cc98' : x + y < 3 ? '#c4a068' : '#9a7a48'));
+      disc(g, 4, 9, 3, (x, y) => (x + y < 0 ? '#d4b47c' : '#a8864a')); R(g, '#6a502c', 2, 11, 14, 1);
+    }),
+    tumble: mkc(13, 13, g => {
+      const r = (function () { let s = 7; return () => (s = (s * 16807) % 2147483647) / 2147483647; })();
+      for (let a = 0; a < 70; a++) { const t = r() * TAU, rad = 4 + r() * 2.2; R(g, r() < 0.5 ? '#8a6a3a' : '#b08a4a', Math.round(6.5 + Math.cos(t) * rad), Math.round(6.5 + Math.sin(t) * rad), 1, 1); }
+      for (let a = 0; a < 18; a++) R(g, '#a07c40', 3 + Math.floor(r() * 7), 3 + Math.floor(r() * 7), 1, 1);
+    }),
+    scactus: mkc(9, 12, g => {
+      R(g, '#3e8c4a', 3, 3, 3, 9); R(g, '#5fae5e', 4, 3, 1, 9); R(g, '#3e8c4a', 1, 6, 2, 1); R(g, '#3e8c4a', 1, 4, 1, 3); R(g, '#3e8c4a', 6, 7, 2, 1); R(g, '#3e8c4a', 7, 5, 1, 3);
+      R(g, '#ff7aa8', 4, 1, 2, 2);
+    }),
+    skull: mkc(10, 8, g => {
+      disc(g, 5, 3, 3, (x, y) => (x + y < 0 ? '#f6efd8' : '#d8cfae')); R(g, '#f6efd8', 3, 5, 4, 2); R(g, '#222', 3, 3, 1, 2); R(g, '#222', 6, 3, 1, 2); R(g, '#222', 5, 5, 1, 1);
+      R(g, '#d8cfae', 0, 6, 3, 1); R(g, '#d8cfae', 7, 7, 3, 1);
+    }),
+    tuft: mkc(12, 9, g => {
+      for (let k = -4; k <= 4; k++) { const h = 8 - Math.abs(k); for (let i = 0; i < h; i++) R(g, (k & 1) ? '#a89a50' : '#c9b865', 6 + Math.round(k * (1 + i * 0.12)), 8 - i, 1, 1); }
+    }),
+    column: mkc(12, 20, g => {
+      R(g, '#d9b97a', 3, 3, 6, 15); R(g, '#ecd49e', 3, 3, 2, 15); R(g, '#b8965a', 7, 3, 2, 15);
+      R(g, '#ecd49e', 1, 0, 10, 3); R(g, '#d9b97a', 0, 17, 12, 3); R(g, '#a8864a', 0, 19, 12, 1);
+      R(g, '#a8864a', 5, 7, 1, 3); R(g, '#a8864a', 6, 12, 1, 4);
+      R(g, '#6a8fd0', 0, 0, 0, 0);
+    }),
+    sphinx: mkc(48, 26, g => {
+      R(g, '#d4b070', 8, 14, 38, 9); R(g, '#e6c88a', 8, 14, 38, 2); R(g, '#b8965a', 8, 22, 38, 1);
+      R(g, '#d4b070', 12, 10, 22, 5); R(g, '#c49a58', 36, 12, 6, 8); R(g, '#d4b070', 44, 18, 3, 5);
+      R(g, '#d4b070', 0, 18, 12, 5); R(g, '#e6c88a', 0, 18, 12, 2); R(g, '#b8965a', 0, 22, 12, 1);
+      R(g, '#c49a58', 2, 4, 12, 14); R(g, '#d4b070', 4, 7, 8, 9); R(g, '#e6c88a', 5, 7, 3, 4);
+      R(g, '#2a2a3a', 5, 9, 2, 1); R(g, '#2a2a3a', 9, 9, 2, 1); R(g, '#a8864a', 7, 12, 2, 1); R(g, '#8a6a3a', 6, 14, 4, 2);
+      R(g, '#b8965a', 14, 12, 3, 1); R(g, '#a8864a', 28, 16, 1, 5); R(g, '#a8864a', 20, 17, 1, 4);
+    }),
+  };
+})();
+// Nach Tilt unterschiedliche Baumstamm-Sprites (ein Ende tiefer = schräg liegend)
+function tiltedLog(dir) {
+  const src = forestSpr.log, cv = document.createElement('canvas'); cv.width = src.width; cv.height = src.height + 6;
+  const g = cv.getContext('2d');
+  for (let x = 0; x < src.width; x++) g.drawImage(src, x, 0, 1, src.height, x, Math.round(((x / (src.width - 1)) - 0.5) * 5 * dir) + 3, 1, src.height);
+  return cv;
+}
+forestSpr.logR = tiltedLog(1); forestSpr.logL = tiltedLog(-1);
+
+const WORLD_SPR = {
+  forest: { trees: treeSprites, treeW: TREE_W, decor: DECOR_SPR, decorW: DECOR_W, bounce: forestSpr.bounce, bounceW: 36, post: forestSpr.fence, big: forestSpr.deer, bigW: 34, small: forestSpr.hare, smallW: 20, bigHop: 4, smallHop: 7 },
+  desert: { trees: [desertSpr.palm, desertSpr.cactus, desertSpr.barrel], treeW: [46, 36, 22], decor: [desertSpr.rock, desertSpr.tumble, desertSpr.scactus, desertSpr.skull, desertSpr.tuft, desertSpr.column, desertSpr.palm, desertSpr.sphinx],
+    decorW: [24, 16, 12, 12, 14, 18, 46, 120], bounce: desertSpr.agave, bounceW: 34, post: desertSpr.wall, big: desertSpr.camel, bigW: 44, small: desertSpr.lizard, smallW: 18, bigHop: 2, smallHop: 2 },
+};
 
 const SHELL_ROWS = [
   '....kkkkkk....',
@@ -839,13 +1032,14 @@ let projs = [], drops = [], fx = [];
 let state = 'countdown', cdTime = 3.2, raceTime = 0, simTime = 0, paused = false, demo = false, mode = 'menu', raceDiff = 1;
 const cam = { x: 0, y: 0, ang: 0 };
 const input = { left: false, right: false, drift: false, itemTap: false };
-const stats = { use: {}, hits: 0, jumps: 0, crates: 0, pads: 0, boxes: 0, logs: 0, bounces: 0, animals: 0 };
+const stats = { use: {}, hits: 0, jumps: 0, crates: 0, pads: 0, boxes: 0, logs: 0, bounces: 0, animals: 0, sands: 0, unstuck: 0 };
 
 function startRace(seed, o = {}) {
   seed = seed | 0 || 1;
-  const len = o.len ?? settings.len, wid = o.wid ?? settings.wid;
+  const len = o.len ?? settings.len, wid = o.wid ?? settings.wid, world = o.world ?? curWorld;
   demo = !!o.demo;
-  if (!track || track.seed !== seed || track.len !== len || track.wid !== wid) { track = null; track = makeTrack(seed, len, wid); }
+  if (!demo) curWorld = world;
+  if (!track || track.seed !== seed || track.len !== len || track.wid !== wid || track.world !== world) { track = null; track = makeTrack(seed, len, wid, world); }
   raceDiff = o.diff ?? settings.diff;
   try { history.replaceState(null, '', demo || mode === 'gp' ? location.pathname + location.search : '#' + codeOf(track)); } catch (_) {}
   const N = track.N, rnd = mulberry32(seed + 99), D = DIFFS[raceDiff];
@@ -869,7 +1063,7 @@ function startRace(seed, o = {}) {
       driftHeld: false, drifting: false, wasDrift: false, driftT: 0, boostT: 0, boostPow: 1.3, dist: 0,
       z: 0, vz: 0, rampCd: 0, invT: 0, catT: 0, spinT: 0, spinPh: 0, slimeT: 0, kvx: 0, kvy: 0,
       item: null, itemRoll: 0, itemWait: 0, itemDelay: 2, safeIdx: idx, safeLap: -1, farT: 0, respawnT: 0,
-      skill: D.skill[0] + rnd() * (D.skill[1] - D.skill[0]), lane: (rnd() - 0.5) * 50, ph: rnd() * 6,
+      sandT: 0, stuckT: 0, skill: D.skill[0] + rnd() * (D.skill[1] - D.skill[0]), lane: (rnd() - 0.5) * 50, ph: rnd() * 6,
     };
     karts.push(k);
   }
@@ -902,7 +1096,7 @@ function recover(k) {
   const i = k.safeIdx;
   k.idx = i; k.lap = k.safeLap; k.x = track.px[i]; k.y = track.py[i]; k.ang = track.ang[i];
   k.vx = k.vy = k.kvx = k.kvy = 0; k.speed = 0; k.z = 0; k.vz = 0; k.steer = 0;
-  k.drifting = false; k.driftT = 0; k.boostT = 0; k.spinT = 0; k.slimeT = 0; k.catT = 0;
+  k.drifting = false; k.driftT = 0; k.boostT = 0; k.spinT = 0; k.slimeT = 0; k.sandT = 0; k.catT = 0;
   k.respawnT = 1.6; k.invT = 2.6; k.farT = 0; k.rampCd = 0.6;
   fx.push({ type: 'puff', x: k.x, y: k.y, t: 0, dur: 0.4, r: 34 });
 }
@@ -923,6 +1117,7 @@ function physics(k, dt) {
   if (k.invT > 0) k.invT -= dt;
   if (k.catT > 0) k.catT -= dt;
   if (k.slimeT > 0) k.slimeT -= dt;
+  if (k.sandT > 0) k.sandT -= dt;
   if (k.spinT > 0) { k.spinT -= dt; k.spinPh += dt * 13; k.steerCmd = 0; k.driftHeld = false; }
   const off = !air && k.dist > track.hw[k.idx] + 10;
   k.off = off;
@@ -942,12 +1137,13 @@ function physics(k, dt) {
   let mult = (k.boostT > 0 ? k.boostPow : 1) * (off ? 0.45 : 1) * scrub * (1 - 0.07 * mudm);
   if (k.catT > 0) mult *= 1.15;
   if (k.slimeT > 0) mult *= 0.38;
+  if (k.sandT > 0) mult *= 0.33;
   if (k.spinT > 0) mult *= 0.25;
   const cap = k.cap * mult;
   const fast = k.boostT > 0 || k.catT > 0;
   if (sp < cap) sp = Math.min(cap, sp + (fast ? 900 : 260) * dt);
-  else sp = Math.max(cap, sp - (off ? 500 : k.slimeT > 0 ? 700 : 200) * dt);
-  k.ang += k.steer * 2.3 * Math.min(1, sp / 120) * (drifting ? 1.55 : 1) * (air ? 0.3 : 1) * dt;
+  else sp = Math.max(cap, sp - (off ? 500 : (k.slimeT > 0 || k.sandT > 0) ? 700 : 200) * dt);
+  k.ang += k.steer * 2.3 * Math.max(0.35, Math.min(1, sp / 120)) * (drifting ? 1.55 : 1) * (air ? 0.3 : 1) * (k.sandT > 0 ? 0.75 : 1) * dt;
   const grip = drifting ? 1.8 : 10 - 6.5 * mudm, f = 1 - Math.exp(-grip * dt);
   k.vx += (Math.cos(k.ang) * sp - k.vx) * f;
   k.vy += (Math.sin(k.ang) * sp - k.vy) * f;
@@ -1159,16 +1355,38 @@ function updateWorld(dt) {
   for (const b of track.bouncers) if (b.t > 0) b.t -= dt;
   for (const k of karts) {
     k.logCd = (k.logCd || 0) - dt;
+    if (!k.isP && state === 'race' && !k.finished) {   // festgefahrene CPU befreien
+      if (k.respawnT <= 0 && k.spinT <= 0 && k.speed < 35 && raceTime > 4) k.stuckT += dt; else k.stuckT = 0;
+      if (k.stuckT > 1.4) {
+        const j = (k.idx + 4) % N; if (j < k.idx) k.lap++;
+        k.idx = j; k.x = track.px[j]; k.y = track.py[j]; k.ang = track.ang[j]; k.vx = k.vy = k.kvx = k.kvy = 0; k.speed = 0;
+        k.respawnT = 0.5; k.invT = 1.5; k.stuckT = 0; stats.unstuck++;
+        fx.push({ type: 'puff', x: k.x, y: k.y, t: 0, dur: 0.3, r: 26 });
+      }
+    }
     if (k.z > 10 || k.respawnT > 0) continue;
-    // Baumstämme: nicht zerstörbar, bremsen hart; mit Rampe oder Katzenmodus drüber
+    // Baumstämme (schräg): nicht zerstörbar; Kart rutscht an der Schräge zur offenen Seite ab. Mit Rampe oder Katzenmodus drüber
     if (k.catT <= 0) for (const lg of track.logs) {
       if (idxGap(k.idx, lg.idx, N) > 4) continue;
       const dx = k.x - lg.x, dy = k.y - lg.y, c = Math.cos(lg.ang), s = Math.sin(lg.ang), lx = dx * c + dy * s, ly = -dx * s + dy * c;
-      if (Math.abs(lx) < 16 && Math.abs(ly) < lg.len / 2 + 8) {
-        const sg = lx >= 0 ? 1 : -1, push = 16 - Math.abs(lx);
+      if (Math.abs(lx) < 14 && Math.abs(ly) < lg.len / 2 + 8) {
+        const sg = lx >= 0 ? 1 : -1, push = 14 - Math.abs(lx);
         k.x += c * sg * push; k.y += s * sg * push;
-        if (k.logCd <= 0) { k.vx *= 0.25; k.vy *= 0.25; k.boostT = 0; k.driftT = 0; stats.logs++; fx.push({ type: 'puff', x: k.x, y: k.y, t: 0, dur: 0.3, r: 26 }); }
+        const vn = k.vx * c + k.vy * s;
+        if (vn * sg < 0) { k.vx -= vn * c * 0.92; k.vy -= vn * s * 0.92; }   // Normalanteil weg, Tangentialanteil bleibt -> abgleiten
+        const tx = -s, ty = c, od = (tx * -track.nx[lg.idx] * lg.tilt + ty * -track.ny[lg.idx] * lg.tilt) >= 0 ? 1 : -1;   // Richtung zur offenen Seite
+        k.kvx += tx * od * 9; k.kvy += ty * od * 9;
+        if (k.logCd <= 0) { k.boostT = 0; k.driftT = 0; stats.logs++; fx.push({ type: 'puff', x: k.x, y: k.y, t: 0, dur: 0.3, r: 26 }); }
         k.logCd = 0.35;
+      }
+    }
+    // Treibsand: stark gebremst, träge Lenkung
+    if (k.catT <= 0) for (const sd of track.sands) {
+      if (idxGap(k.idx, sd.idx, N) > 7) continue;
+      const dx = k.x - sd.x, dy = k.y - sd.y, c = Math.cos(sd.ang), s = Math.sin(sd.ang), lx = dx * c + dy * s, ly = -dx * s + dy * c;
+      if ((lx / sd.rx) ** 2 + (ly / sd.ry) ** 2 < 1) {
+        if (k.sandT <= 0.05) { fx.push({ type: 'puff', x: k.x, y: k.y, t: 0, dur: 0.35, r: 24 }); stats.sands++; }
+        k.sandT = 0.35; break;
       }
     }
     // Wipp-Pilze
@@ -1182,7 +1400,13 @@ function updateWorld(dt) {
     for (const p of track.posts) {
       if (idxGap(k.idx, p.idx, N) > 5) continue;
       const dx = k.x - p.x, dy = k.y - p.y, d = Math.hypot(dx, dy);
-      if (d < 22 && d > 0.01) { k.x += (dx / d) * (22 - d); k.y += (dy / d) * (22 - d); k.vx *= 0.9; k.vy *= 0.9; }
+      if (d < 18 && d > 0.01) {
+        const nxp = dx / d, nyp = dy / d;
+        k.x += nxp * (18 - d); k.y += nyp * (18 - d);
+        const vn = k.vx * nxp + k.vy * nyp;
+        if (vn < 0) { k.vx -= vn * nxp * 0.85; k.vy -= vn * nyp * 0.85; }   // nur der Anteil in die Wand wird gebremst, an der Wand entlang geht es weiter
+        k.vx *= 0.985; k.vy *= 0.985;
+      }
     }
   }
   // Wildtiere
@@ -1248,8 +1472,9 @@ function aiControl(k) {
     const di = (c.idx - k.idx + N) % N;
     if (di >= 2 && di <= 11) blocked.push(c.lat);
   }
-  for (const bn of track.bouncers) { const di = (bn.idx - k.idx + N) % N; if (di >= 2 && di <= 12) blocked.push(bn.lat - 10, bn.lat + 10); }
-  for (const lg of track.logs) { const di = (lg.idx - k.idx + N) % N; if (di >= 2 && di <= 14) blocked.push(lg.lat - 10, lg.lat + 10); }
+  for (const bn of track.bouncers) { const di = (bn.idx - k.idx + N) % N; if (di <= 12 || di >= N - 1) blocked.push(bn.lat - 10, bn.lat + 10); }
+  for (const lg of track.logs) { const di = (lg.idx - k.idx + N) % N; if (di <= 18 || di >= N - 2) blocked.push(lg.lat - 10, lg.lat + 10); }
+  if (k.skill > 0.75) for (const sd of track.sands) { const di = (sd.idx - k.idx + N) % N; if (di <= 18 || di >= N - 3) blocked.push(sd.lat - 12, sd.lat + 12); }
   for (const a of track.animals) if (a.state === 1) { const di = (a.idx - k.idx + N) % N; if (di >= 2 && di <= 12) blocked.push(a.lat - 12, a.lat + 12); }
   if (k.skill > 0.75) for (const pd of track.puddles) {   // leichte CPU fährt auch mal durch
     const di = (pd.idx - k.idx + N) % N;
@@ -1343,8 +1568,8 @@ function update(dt) {
   cam.y = player.y - Math.sin(cam.ang) * CAM_BACK;
 }
 
-function nextDemo() { startRace(1 + Math.floor(Math.random() * 99999), { demo: true, len: 0, wid: 1 }); }
-function again() { launch(() => startRace(track.seed, { len: track.len, wid: track.wid })); }
+function nextDemo() { const rw = WORLDS.filter(w => w.ready); startRace(1 + Math.floor(Math.random() * 99999), { demo: true, len: 0, wid: 1, world: rw[Math.floor(Math.random() * rw.length)].id }); }
+function again() { launch(() => startRace(track.seed, { len: track.len, wid: track.wid, world: track.world })); }
 function newTrack() { if (mode === 'gp') return; mode = 'quick'; launch(() => startRace(1 + Math.floor(Math.random() * 99999))); }
 function esc(s) { return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 const loadEl = document.getElementById('loading');
@@ -1358,14 +1583,15 @@ const SAVE_KEY = 'freshkart.saved';
 const PAUSE = { x: 96, y: 54, w: 24, h: 22 };
 const menuEl = document.getElementById('menu');
 const homeEl = document.getElementById('home');
-function codeOf(t) { return t.seed + '-' + 'KML'[t.len] + 'SNB'[t.wid]; }
+function codeOf(t) { return t.seed + '-' + 'KML'[t.len] + 'SNB'[t.wid] + (t.world === 'desert' ? 'D' : ''); }
 function parseCode(str) {
-  const m = /^\s*#?(\d{1,9})(?:\s*-\s*([KML])([SNB]))?\s*$/i.exec(str || '');
+  const m = /^\s*#?(\d{1,9})(?:\s*-\s*([KML])([SNB])([WD])?)?\s*$/i.exec(str || '');
   if (!m || !(parseInt(m[1], 10) > 0)) return null;
   return {
     seed: parseInt(m[1], 10),
     len: m[2] ? 'KML'.indexOf(m[2].toUpperCase()) : settings.len,
     wid: m[3] ? 'SNB'.indexOf(m[3].toUpperCase()) : settings.wid,
+    world: m[4] && m[4].toUpperCase() === 'D' ? 'desert' : 'forest',
   };
 }
 function loadSaved() {
@@ -1375,11 +1601,11 @@ function loadSaved() {
   } catch (_) { return []; }
 }
 function storeSaved(a) { try { localStorage.setItem(SAVE_KEY, JSON.stringify(a)); } catch (_) {} }
-const same = (s, t) => s.seed === t.seed && s.len === t.len && s.wid === t.wid;
+const same = (s, t) => s.seed === t.seed && s.len === t.len && s.wid === t.wid && (s.world || 'forest') === (t.world || 'forest');
 function isSaved(t) { return loadSaved().some(s => same(s, t)); }
 function toggleSave(t, best) {
   const a = loadSaved(), i = a.findIndex(s => same(s, t));
-  if (i >= 0) a.splice(i, 1); else a.unshift({ seed: t.seed, len: t.len, wid: t.wid, date: Date.now(), best: best || null });
+  if (i >= 0) a.splice(i, 1); else a.unshift({ seed: t.seed, len: t.len, wid: t.wid, world: t.world, date: Date.now(), best: best || null });
   storeSaved(a);
 }
 function deleteSaved(code) { const c = parseCode(code); if (c) storeSaved(loadSaved().filter(s => !same(s, c))); }
@@ -1393,7 +1619,7 @@ function savedHtml() {
   let h = '<ul class="saved">';
   for (const s of saved) {
     const c = codeOf(s);
-    h += `<li><span>#${c}${s.best ? ' · ' + fmt(s.best) : ''}</span><button data-a="load" data-k="${c}">Fahren</button><button class="alt" data-a="del" data-k="${c}">✕</button></li>`;
+    h += `<li><span>${s.world === 'desert' ? '🏜 ' : '🌲 '}#${c}${s.best ? ' · ' + fmt(s.best) : ''}</span><button data-a="load" data-k="${c}">Fahren</button><button class="alt" data-a="del" data-k="${c}">✕</button></li>`;
   }
   return h + '</ul>';
 }
@@ -1422,7 +1648,7 @@ function showResult() {
 const ACC_KEY = 'freshkart.account';
 const WORLDS = [                       // need = Punkte fürs Freischalten im Grand Prix (Platzhalterwerte)
   { id: 'forest', name: 'Wald', need: 0, ready: true },
-  { id: 'desert', name: 'Wüste', need: 60, ready: false },
+  { id: 'desert', name: 'Wüste', need: 60, ready: true },
   { id: 'snow', name: 'Schnee', need: 140, ready: false },
   { id: 'volcano', name: 'Vulkan', need: 250, ready: false },
 ];
@@ -1439,13 +1665,14 @@ function addPoints(n) {
 }
 const unlocked = w => account.points >= w.need;
 function randSeed() { return 1 + Math.floor(Math.random() * 99999); }
-function startQuick(world) { mode = 'quick'; curWorld = world || 'forest'; launch(() => startRace(randSeed())); }
+function startQuick(world) { mode = 'quick'; curWorld = world === 'random' ? randWorld() : (world || 'forest'); launch(() => startRace(randSeed())); }
+function randWorld() { const rw = WORLDS.filter(w => w.ready); return rw[Math.floor(Math.random() * rw.length)].id; }
 
 /* ================= Grand Prix ================= */
 const GP_RACES = 3;
 const GP_POINTS = [10, 8, 6, 4, 2, 1];
 let gp = null;
-function gpRace() { return startRace(gp.seeds[gp.i], { len: gp.len, wid: gp.wid, diff: gp.diff }); }
+function gpRace() { return startRace(gp.seeds[gp.i], { len: gp.len, wid: gp.wid, diff: gp.diff, world: gp.world }); }
 function startGP(world) {
   const seeds = [];
   while (seeds.length < GP_RACES) { const s = randSeed(); if (!seeds.includes(s)) seeds.push(s); }   // 3 Kurse, bleiben für den ganzen GP fix
@@ -1499,7 +1726,7 @@ function renderMenu() {
     <button class="alt" data-a="save">${isSaved(track) ? '★ Gespeichert – entfernen' : '☆ Strecke speichern'}</button>`;
   h += `<button class="alt" data-a="home">${inGp ? 'Grand Prix abbrechen' : 'Hauptmenü'}</button></div>`;
   if (!inGp) h += `<h3>Strecke per Code</h3>
-    <div class="row"><input id="seedIn" type="text" inputmode="text" maxlength="14" placeholder="z.B. 4711 oder 4711-MN"><button data-a="go">Los</button></div>
+    <div class="row"><input id="seedIn" type="text" inputmode="text" maxlength="14" placeholder="z.B. 4711 oder 4711-MND"><button data-a="go">Los</button></div>
     <h3>Gespeicherte Strecken</h3>${savedHtml()}`;
   menuEl.innerHTML = h + `<p class="mut">Fresh Kart v${VERSION}</p>`;
 }
@@ -1579,11 +1806,11 @@ function renderHome() {
   } else if (homeScreen === 'qworld') {
     h = `<h2>Schnelles Spiel</h2><h3>Welt wählen</h3><div class="col">${WORLDS.map(w => w.ready
       ? `<button data-a="qstart" data-w="${w.id}">▶ ${esc(w.name)}</button>`
-      : `<button disabled>${esc(w.name)} · bald</button>`).join('')}</div>
+      : `<button disabled>${esc(w.name)} · bald</button>`).join('')}<button class="alt" data-a="qstart" data-w="random">🎲 Zufällige Welt</button></div>
       <div class="col" style="margin-top:10px"><button class="alt" data-a="back">Zurück</button></div>`;
   } else {
     h = `<h2>Eigene Strecken</h2><h3>Strecke per Code</h3>
-      <div class="row"><input id="seedIn" type="text" maxlength="14" placeholder="z.B. 4711 oder 4711-MN"><button data-a="go">Los</button></div>
+      <div class="row"><input id="seedIn" type="text" maxlength="14" placeholder="z.B. 4711 oder 4711-MND"><button data-a="go">Los</button></div>
       <h3>Gespeichert</h3>${savedHtml()}
       <div class="col" style="margin-top:12px"><button class="alt" data-a="back">Zurück</button></div>`;
   }
@@ -1622,33 +1849,58 @@ homeEl.addEventListener('input', e => {
 
 /* ================= Rendering ================= */
 let gfxLow = false, autoLow = false;
+function pyramid(x, w, h, c) {
+  const b = HOR + 1, ay = b - h;
+  ctx.fillStyle = c[0]; ctx.beginPath(); ctx.moveTo(x, ay); ctx.lineTo(x - w / 2, b); ctx.lineTo(x + w * 0.1, b); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = c[1]; ctx.beginPath(); ctx.moveTo(x, ay); ctx.lineTo(x + w * 0.1, b); ctx.lineTo(x + w / 2, b); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = 'rgba(0,0,0,.13)';
+  for (let yy = ay + 4; yy < b; yy += 4) { const f = (yy - ay) / h; ctx.fillRect(x - f * w / 2, yy, f * w, 1); }
+}
 function drawSky() {
-  const X = WX[track.weather];
+  const X = WX[track.weather], desert = track.world === 'desert';
   const g = ctx.createLinearGradient(0, 0, 0, HOR);
   g.addColorStop(0, X.sky[0]); g.addColorStop(1, X.sky[1]);
   ctx.fillStyle = g; ctx.fillRect(0, 0, W, HOR + 1);
   if (X.sun) {
-    const sx = W / 2 + wrap(0.35 - cam.ang) * F;
-    if (sx > -30 && sx < W + 30) { ctx.fillStyle = 'rgba(255,240,190,.35)'; ctx.beginPath(); ctx.arc(sx, HOR - 14, 22, 0, TAU); ctx.fill(); ctx.fillStyle = '#fff6d0'; ctx.beginPath(); ctx.arc(sx, HOR - 14, 11, 0, TAU); ctx.fill(); }
+    const sx = W / 2 + wrap(0.35 - cam.ang) * F, sy = HOR - (desert ? X.sunY : 14);
+    if (sx > -30 && sx < W + 30) { ctx.fillStyle = 'rgba(255,240,190,.35)'; ctx.beginPath(); ctx.arc(sx, sy, 22, 0, TAU); ctx.fill(); ctx.fillStyle = '#fff6d0'; ctx.beginPath(); ctx.arc(sx, sy, 11, 0, TAU); ctx.fill(); }
   }
-  ctx.fillStyle = X.rain ? 'rgba(120,130,140,.9)' : `rgba(255,255,255,${X.cloud})`;
-  for (let c = 0; c < 7; c++) {
-    const dx = wrap(c * 0.95 + 0.3 - cam.ang) * F, x = W / 2 + dx;
-    if (x < -40 || x > W + 40) continue;
-    const y = 18 + (c % 3) * 16;
-    ctx.fillRect(x - 16, y, 32, 6); ctx.fillRect(x - 10, y - 4, 20, 5); ctx.fillRect(x - 22, y + 3, 14, 4);
+  if (X.cloud > 0) {
+    ctx.fillStyle = X.part === 'rain' ? 'rgba(120,130,140,.9)' : `rgba(255,255,255,${X.cloud})`;
+    for (let c = 0; c < 7; c++) {
+      const dx = wrap(c * 0.95 + 0.3 - cam.ang) * F, x = W / 2 + dx;
+      if (x < -40 || x > W + 40) continue;
+      const y = 18 + (c % 3) * 16;
+      ctx.fillRect(x - 16, y, 32, 6); ctx.fillRect(x - 10, y - 4, 20, 5); ctx.fillRect(x - 22, y + 3, 14, 4);
+    }
   }
-  ctx.fillStyle = X.hill;
-  for (let x = 0; x < W; x += 2) {
-    const a = cam.ang + Math.atan((x - W / 2) / F);
-    const h = 16 + 9 * Math.sin(a * 3 + 1) + 6 * Math.sin(a * 7 + 2) + 3 * Math.sin(a * 17);
-    ctx.fillRect(x, HOR - h, 2, h);
+  if (desert) {   // ferne Dünen, Pyramiden, nahe Dünen
+    ctx.fillStyle = X.dune[1];
+    for (let x = 0; x < W; x += 2) {
+      const a = cam.ang + Math.atan((x - W / 2) / F);
+      const h = 14 + 8 * Math.abs(Math.sin(a * 1.4 + 3)) + 3 * Math.sin(a * 5);
+      ctx.fillRect(x, HOR - h, 2, h);
+    }
+    for (const p of track.pyr) { const x = W / 2 + wrap(p[0] - cam.ang) * F; if (x > -60 && x < W + 60) pyramid(x, p[1], p[2], X.pyr); }
+    ctx.fillStyle = X.dune[0];
+    for (let x = 0; x < W; x += 2) {
+      const a = cam.ang + Math.atan((x - W / 2) / F);
+      const h = 7 + 8 * Math.abs(Math.sin(a * 2.3 + 1)) + 3 * Math.sin(a * 6);
+      ctx.fillRect(x, HOR - h, 2, h);
+    }
+  } else {
+    ctx.fillStyle = X.hill;
+    for (let x = 0; x < W; x += 2) {
+      const a = cam.ang + Math.atan((x - W / 2) / F);
+      const h = 16 + 9 * Math.sin(a * 3 + 1) + 6 * Math.sin(a * 7 + 2) + 3 * Math.sin(a * 17);
+      ctx.fillRect(x, HOR - h, 2, h);
+    }
   }
 }
 
 function drawGround() {
   const cs = Math.cos(cam.ang), sn = Math.sin(cam.ang), tex = track.tex32, rows = H - HOR - 1, step = gfxLow ? 2 : 1;
-  const TN = TEXN, lim = TN - 1.01;
+  const TN = TEXN, lim = TN - 1.01, OB = PAL[track.world].oob;
   for (let r = 0; r < rows; r++) {
     const dy = r + 1.5, k = CAM_H / dy, d = k * F, lat0 = (-W / 2) * k;
     let wx = (cam.x + cs * d - sn * lat0) * TS, wy = (cam.y + sn * d + cs * lat0) * TS;
@@ -1660,7 +1912,7 @@ function drawGround() {
     } else {
       for (let x = 0; x < W; x++) {
         const tx = wx | 0, ty = wy | 0;
-        g32[o + x] = (tx >= 0 && tx < TN && ty >= 0 && ty < TN) ? tex[ty * TN + tx] : (((tx >> 6) + (ty >> 6)) & 1 ? OOB2 : OOB1);
+        g32[o + x] = (tx >= 0 && tx < TN && ty >= 0 && ty < TN) ? tex[ty * TN + tx] : (((tx >> 6) + (ty >> 6)) & 1 ? OB[1] : OB[0]);
         wx += sx; wy += sy;
       }
     }
@@ -1672,6 +1924,15 @@ function drawGround() {
   ctx.fillStyle = g; ctx.fillRect(0, HOR, W, fh);
 }
 
+function drawSand() {
+  const n = gfxLow ? 22 : 50;
+  ctx.strokeStyle = 'rgba(240,215,160,.55)'; ctx.lineWidth = 1; ctx.beginPath();
+  for (let i = 0; i < n; i++) {
+    const y = ((i * 0.754877) % 1) * (H - HOR) + HOR * 0.7, x = ((((i * 0.618034) % 1) * W - simTime * (150 + (i % 5) * 30)) % W + W) % W;
+    ctx.moveTo(x, y); ctx.lineTo(x + 9, y - 1);
+  }
+  ctx.stroke();
+}
 function drawRain() {
   const n = gfxLow ? 26 : 60;
   ctx.strokeStyle = 'rgba(225,235,255,.5)'; ctx.lineWidth = 1; ctx.beginPath();
@@ -1692,14 +1953,15 @@ function drawSprites() {
     if (sx < -60 || sx > W + 60) return;
     o.z = z; o.sx = sx; list.push(o);
   };
-  const tz = low ? 900 : 1500, dz = low ? 0 : 560;
-  for (const t of track.trees) add(t.x, t.y, t.o || (t.o = { spr: treeSprites[t.v], w: TREE_W[t.v] * t.sz }), tz);
-  if (dz) for (const d of track.decor) add(d.x, d.y, d.o || (d.o = { spr: DECOR_SPR[d.v], w: DECOR_W[d.v] * d.sz }), dz);
-  for (const p of track.posts) add(p.x, p.y, p.o || (p.o = { spr: forestSpr.fence, w: 32, shadow: 0 }), low ? 500 : 800);
-  for (const l of track.logs) add(l.x, l.y, l.o || (l.o = { spr: forestSpr.log, w: 62, shadow: 0.9 }));
-  for (const b of track.bouncers) add(b.x, b.y, { spr: forestSpr.bounce, w: 36 * (1 + Math.max(0, b.t || 0) * 0.5), shadow: 0.7 });
+  const WS = WORLD_SPR[track.world], desert = track.world === 'desert';
+  const tz = low ? 900 : 1500, dz = low ? 0 : (desert ? 800 : 560);
+  for (const t of track.trees) add(t.x, t.y, t.o || (t.o = { spr: WS.trees[t.v], w: WS.treeW[t.v] * t.sz }), tz);
+  if (dz) for (const d of track.decor) add(d.x, d.y, d.o || (d.o = { spr: WS.decor[d.v], w: WS.decorW[d.v] * d.sz }), d.v === 7 ? 1500 : dz);
+  for (const p of track.posts) add(p.x, p.y, p.o || (p.o = { spr: WS.post, w: 32, shadow: 0 }), low ? 500 : 800);
+  for (const l of track.logs) add(l.x, l.y, l.o || (l.o = { spr: l.tilt > 0 ? forestSpr.logR : forestSpr.logL, w: 62, shadow: 0.9 }));
+  for (const b of track.bouncers) add(b.x, b.y, { spr: WS.bounce, w: WS.bounceW * (1 + Math.max(0, b.t || 0) * 0.5), shadow: 0.7 });
   for (const a of track.animals) {
-    const hr = a.hare, mv = a.state === 1, o = { spr: hr ? forestSpr.hare : forestSpr.deer, w: hr ? 20 : 34, lift: mv ? Math.abs(Math.sin(simTime * (hr ? 16 : 11))) * (hr ? 7 : 4) : 0, shadow: 0.8 };
+    const hr = a.hare, mv = a.state === 1, o = { spr: hr ? WS.small : WS.big, w: hr ? WS.smallW : WS.bigW, lift: mv ? Math.abs(Math.sin(simTime * (hr ? 16 : 11))) * (hr ? WS.smallHop : WS.bigHop) : 0, shadow: 0.8 };
     const dx_ = -track.nx[a.idx] * a.s, dy_ = -track.ny[a.idx] * a.s;   // Blickrichtung: zur Straße bzw. weiter in Laufrichtung
     o.flip = (dx_ * -sn + dy_ * cs) < 0;
     add(a.x, a.y, o, 1100);
@@ -1714,7 +1976,7 @@ function drawSprites() {
   for (const f of fx) add(f.x, f.y, { fx: f });
   for (const k of karts) {
     if (k.respawnT > 0 && ((simTime * 12) | 0) % 2 === 0) continue;   // Blinken nach dem Zurücksetzen
-    add(k.x, k.y, { spr: kartSprite(k.id), w: 38, lift: k.z, shadow: 1, kart: k });
+    add(k.x, k.y, { spr: kartSprite(k.id), w: 38, lift: k.z - (k.sandT > 0 ? 4 : 0), shadow: 1, kart: k });
   }
   list.sort((a, b) => b.z - a.z);
   for (const it of list) {
@@ -1807,7 +2069,7 @@ function render() {
   drawSky(); drawGround(); drawSprites();
   const X = WX[track.weather];
   if (X.tint) { ctx.globalCompositeOperation = 'multiply'; ctx.fillStyle = X.tint; ctx.fillRect(0, 0, W, H); ctx.globalCompositeOperation = 'source-over'; }
-  if (X.rain) drawRain();
+  if (X.part === 'rain') drawRain(); else if (X.part === 'sand') drawSand();
   drawHUD();
 }
 
