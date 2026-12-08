@@ -35,7 +35,7 @@
   .panel h3{margin:14px 0 6px;font-size:12px;color:#9fb3c8;text-align:left;text-transform:uppercase;letter-spacing:.06em}
   .panel .col{display:flex;flex-direction:column;gap:8px}
   .panel button.alt{background:#262638;color:#fff;border:2px solid #ffe14d}
-  .panel input{flex:1;min-width:0;padding:10px;border-radius:10px;border:2px solid #444;background:#101018;color:#fff;font:bold 14px ui-monospace,monospace;user-select:text;-webkit-user-select:text}
+  .panel input{flex:1;min-width:0;padding:10px;border-radius:10px;border:2px solid #444;background:#101018;color:#fff;font:bold 16px ui-monospace,monospace;user-select:text;-webkit-user-select:text}
   .panel .mut{color:#8896a8;font-size:12px;margin:8px 0 0}
   .panel ul.saved{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
   .panel ul.saved li{display:flex;gap:8px;align-items:center;line-height:1.2}
@@ -73,6 +73,21 @@
 <div id="menu" class="panel" hidden></div>
 <div id="home" hidden></div>
 <div id="loading" hidden>Strecke wird erstellt …</div>
+<script>
+/* iOS: Doppeltipp-/Pinch-Zoom unterbinden (user-scalable wird von Safari ignoriert) */
+(function(){
+  ['gesturestart','gesturechange','gestureend'].forEach(function(n){document.addEventListener(n,function(e){e.preventDefault()},{passive:false})});
+  var last=0;
+  document.addEventListener('touchend',function(e){
+    var now=Date.now(),t=e.target&&e.target.tagName;
+    if(now-last<350&&t!=='INPUT'&&t!=='BUTTON')e.preventDefault();
+    last=now;
+  },{passive:false});
+  document.addEventListener('touchmove',function(e){if(e.touches.length>1)e.preventDefault()},{passive:false});
+  document.addEventListener('dblclick',function(e){e.preventDefault()},{passive:false});
+  document.addEventListener('focusout',function(){setTimeout(function(){window.scrollTo(0,0)},60)});
+})();
+</script>
 <script src="game.js"></script>
 </body>
 </html>
