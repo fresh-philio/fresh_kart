@@ -2,7 +2,7 @@
 /* Fresh Kart v0.0.3 – Mode-7-Prototyp
    Prozedurale Strecke, 6 Kart-Rennen, Items, Boost-Pads, Rampen, Kisten. */
 (() => {
-const VERSION = '0.3.0';
+const VERSION = '0.4.0';
 
 /* ================= Konfiguration ================= */
 const W = 216;                 // interne Renderbreite (Pixel-Look)
@@ -64,6 +64,8 @@ const PAL = {
     mShoulder: '#e6cd92', mCurbA: '#e9d29a', mCurbB: '#e0c68a', mRoadA: '#eed9a0', mRoadB: '#e8d29a', rut: '#d2b57c', ridge: '#f6e7b8', dotA: '#c9a766', dotB: '#f8ecc4' },
   snow: { g1: '#f2f6fc', g2: '#ebf1f8', oob: [pack(0xf2, 0xf6, 0xfc), pack(0xeb, 0xf1, 0xf8)], shoulder: '#cfd9e6', curbA: '#ffffff', curbB: '#d8332f', roadA: '#6c7482', roadB: '#666e7c', mid: '#f0f4fa',
     mShoulder: '#e4ecf6', mCurbA: '#f6f9fd', mCurbB: '#e8eff8', mRoadA: '#f6f9fd', mRoadB: '#eef3fa', rut: '#c4d2e4', ridge: '#ffffff', dotA: '#b4c6dc', dotB: '#ffffff' },
+  volcano: { g1: '#2b2730', g2: '#332e38', oob: [pack(0x2b, 0x27, 0x30), pack(0x33, 0x2e, 0x38)], shoulder: '#5a4a4c', curbA: '#ff7a1a', curbB: '#2a2024', roadA: '#4e4a56', roadB: '#48444f', mid: '#f0b030',
+    mShoulder: '#6d6670', mCurbA: '#8a838c', mCurbB: '#7c757e', mRoadA: '#8d868f', mRoadB: '#837c86', rut: '#6a636c', ridge: '#a8a1aa', dotA: '#605a63', dotB: '#aaa3ac' },
 };
 const css = c => `rgb(${c[0]},${c[1]},${c[2]})`;
 
@@ -235,6 +237,7 @@ function makeTrack(seed, len, wid, world) {
     hw[i] = (ROAD_W / 2) * (0.72 + 0.28 * u);
   }
   const track = { seed, len, wid, N, px, py, ang, nx, ny, hw, fallback: !pts_ok, world, weather: weatherOf(seed, world), wind: hash2(seed, 91) * TAU, windPh: hash2(seed, 92) * 6.28 };
+  if (world === 'volcano') { track.pyr = []; for (let q = 0; q < 5; q++) track.pyr.push([hash2(seed, 10 + q) * TAU, 90 + hash2(seed, 30 + q) * 70, 38 + hash2(seed, 40 + q) * 26, 0]); }
   if (world === 'snow') { track.pyr = []; for (let q = 0; q < 5; q++) track.pyr.push([hash2(seed, 10 + q) * TAU, 56 + hash2(seed, 30 + q) * 56, 26 + hash2(seed, 40 + q) * 28, 0]); for (let q = 0; q < 5; q++) track.pyr.push([hash2(seed, 20 + q) * TAU, 44, 20, 1]); }
   if (world === 'desert') { const a0 = hash2(seed, 5) * TAU; track.pyr = [[a0, 78, 50], [a0 + 0.24, 52, 34], [a0 + 0.38, 34, 22], [a0 + 2.6 + hash2(seed, 6) * 1.5, 96, 60]]; }
   track.tg = makeGrid(200);
@@ -327,11 +330,18 @@ Object.assign(WX, {
   blizzard: { label: 'SCHNEESTURM', sky: ['#a8b4c0', '#e4eaf0'], dune: ['#d8e0e8', '#c0ccd8'], pyr: ['#d0dce6', '#a8b8c8'], fog: [232, 238, 244], fogH: 170, tint: 'rgb(232,238,248)', cloud: 0, fogEnd: 700, part: 'snow', flk: 2.6 },
   wnight: { label: 'NACHT', sky: ['#040a22', '#1a3560'], dune: ['#2a3b5c', '#1e2b4a'], pyr: ['#3c5478', '#26385a'], fog: [28, 44, 86], fogH: 90, tint: 'rgb(95,115,190)', cloud: 0, fogEnd: 0, part: 'snow', flk: 0.35, sun: 1, moon: 1, stars: 1, aurora: 1, sunY: 44 },
 });
+Object.assign(WX, {
+  vclear: { label: '', sky: ['#3a1418', '#d8642a'], dune: ['#3a2428', '#2a1a20'], pyr: ['#4a3030', '#2e1c1c'], fog: [120, 50, 30], fogH: 100, tint: 'rgb(255,214,190)', cloud: 0.7, cloudCol: 'rgba(60,44,48,.9)', fogEnd: 0, part: 0, sun: 1, sunY: 20, glow: 1 },
+  vash: { label: 'ASCHEREGEN', sky: ['#2a2428', '#7a6a68'], dune: ['#3a3236', '#2a2428'], pyr: ['#52464a', '#342a2e'], fog: [100, 92, 96], fogH: 130, tint: 'rgb(214,208,214)', cloud: 0.9, cloudCol: 'rgba(80,72,76,.9)', fogEnd: 1500, part: 'snow', flk: 1.3, flkCol: 'rgba(176,170,178,.85)', flkSlow: 1 },
+  verupt: { label: 'AUSBRUCH', sky: ['#2a0a0c', '#e0501c'], dune: ['#3a1a1c', '#2a1214'], pyr: ['#4a2a2a', '#301a1a'], fog: [140, 40, 20], fogH: 140, tint: 'rgb(255,170,140)', cloud: 0.9, cloudCol: 'rgba(60,34,36,.9)', fogEnd: 0, part: 'snow', flk: 1, flkCol: 'rgba(255,170,60,.95)', flkUp: 1, glow: 1, sun: 0 },
+  vnight: { label: 'NACHT', sky: ['#05030c', '#401020'], dune: ['#241820', '#1a1018'], pyr: ['#3a2430', '#241620'], fog: [50, 16, 20], fogH: 90, tint: 'rgb(150,125,175)', cloud: 0, fogEnd: 0, part: 'snow', flk: 0.5, flkCol: 'rgba(255,150,50,.9)', flkUp: 1, sun: 1, moon: 1, stars: 1, glow: 1, sunY: 44 },
+});
 for (const k of ['day', 'morning', 'fog']) WX[k].part = 0;
 WX.rain.part = 'rain';
 function gustAt(t, ph) { const s = Math.sin(t * 0.55 + ph); return s * Math.abs(s); }
 function weatherOf(seed, world) {
   const r = hash2(seed, 77);
+  if (world === 'volcano') return r < 0.3 ? 'vclear' : r < 0.6 ? 'vash' : r < 0.8 ? 'verupt' : 'vnight';
   if (world === 'snow') return r < 0.3 ? 'wclear' : r < 0.65 ? 'snow' : r < 0.8 ? 'blizzard' : 'wnight';
   if (world === 'desert') return r < 0.45 ? 'hot' : r < 0.6 ? 'dawn' : r < 0.8 ? 'dusk' : (hash2(seed, 78) < 0.4 ? 'night' : 'storm');
   return r < 0.4 ? 'day' : r < 0.6 ? 'morning' : r < 0.75 ? 'fog' : 'rain';
@@ -371,15 +381,18 @@ function freeSpots(t, rnd, count, w, gap) {
 function placeHazards(t) {
   const { N, px, py, nx, ny, hw, ang } = t, rnd = mulberry32(t.seed * 131 + 17);
   const at = (i, lat) => ({ x: px[i] + nx[i] * lat, y: py[i] + ny[i] * lat });
-  const desert = t.world === 'desert', snow = t.world === 'snow';
+  const desert = t.world === 'desert', snow = t.world === 'snow', volc = t.world === 'volcano';
   // Wald: Baumstämme schräg über die Strecke (Karts rutschen zur offenen Seite ab); Wüste: Treibsand-Felder
   t.logs = []; t.sands = [];
-  const spots = freeSpots(t, rnd, (1 + Math.round(N / 300)) * (snow ? 2 : 1), desert || snow ? 3 : 2, N < 400 ? 5 : 9);
+  const spots = freeSpots(t, rnd, (1 + Math.round(N / 300)) * (snow || volc ? 2 : 1), desert || snow || volc ? 3 : 2, N < 400 ? 5 : 9);
   let spotNo = 0;
   for (const i of spots) {
     spotNo++;
     const sd = rnd() < 0.5 ? -1 : 1;   // Hindernis hängt an einer Seite, die andere bleibt als Durchfahrt offen
-    if (snow && spotNo % 2 === 0) {   // Eisfläche ohne Grip
+    if (volc && spotNo % 2 === 0) {   // Lavafluss
+      const lat = sd * (hw[i] - 24), p = at(i, lat);
+      t.sands.push({ x: p.x, y: p.y, idx: i, lat, ang: ang[i], rx: 74, ry: 40 });
+    } else if (snow && spotNo % 2 === 0) {   // Eisfläche ohne Grip
       const lat = sd * (hw[i] - 26), p = at(i, lat);
       t.sands.push({ x: p.x, y: p.y, idx: i, lat, ang: ang[i], rx: 78, ry: 42 });
     } else if (desert) {
@@ -387,7 +400,7 @@ function placeHazards(t) {
       t.sands.push({ x: p.x, y: p.y, idx: i, lat, ang: ang[i], rx: 64, ry: 36 });
     } else {
       const lat = sd * (hw[i] - 30), p = at(i, lat);
-      t.logs.push({ x: p.x, y: p.y, idx: i, lat, ang: ang[i] + sd * 0.4, tilt: sd, len: snow ? 44 : 52 });
+      t.logs.push({ x: p.x, y: p.y, idx: i, lat, ang: ang[i] + sd * 0.4, tilt: sd, len: snow || volc ? 44 : 52 });
     }
   }
   // Wipp-Pilze am Streckenrand
@@ -404,7 +417,7 @@ function placeHazards(t) {
     taken.push(i);
     const L = hw[i] + 62;
     const kind = desert && hare ? [0, 1, 2][(hash2(i, t.seed + 5) * 3) | 0] : 0;
-    t.animals.push({ idx: i, s0: s, s, L, hare, kind, spd: hare ? (desert ? [170, 190, 115][kind] : snow ? 125 : 150) : (desert ? 75 : snow ? 135 : 95), span: 2 * L, state: 0, u: 0, wait: 0, x: 0, y: 0, lat: 0 });
+    t.animals.push({ idx: i, s0: s, s, L, hare, kind, spd: hare ? (desert ? [170, 190, 115][kind] : snow ? 125 : 150) : (desert ? 75 : snow ? 135 : volc ? 70 : 95), span: 2 * L, state: 0, u: 0, wait: 0, x: 0, y: 0, lat: 0 });
     break;
   }
   resetAnimals(t);
@@ -445,8 +458,8 @@ function placeDecor(t) {
   const rnd = mulberry32(t.seed * 41 + 9), N = t.N, out = [];
   const gridD = makeGrid(24);
   const inPond = (x, y, m) => t.ponds.some(p => ((x - p.x) / (p.rx + m)) ** 2 + ((y - p.y) / (p.ry + m)) ** 2 < 1);
-  const desert = t.world === 'desert', snow = t.world === 'snow';
-  const kinds = snow ? [0, 0, 1, 2, 2, 3, 4, 5, 5] : desert ? [0, 0, 1, 1, 2, 3, 4, 4, 5] : [0, 0, 1, 1, 2, 2, 3, 4];   // Wald: Busch, Stein, Farn, Stumpf, Pilz / Wüste: Stein, Steppenhexe, Kaktus, Schädel, Gras, Säule
+  const desert = t.world === 'desert', snow = t.world === 'snow', volc = t.world === 'volcano';
+  const kinds = volc ? [0, 0, 1, 1, 2, 3, 4, 5, 5] : snow ? [0, 0, 1, 2, 2, 3, 4, 5, 5] : desert ? [0, 0, 1, 1, 2, 3, 4, 4, 5] : [0, 0, 1, 1, 2, 2, 3, 4];   // Wald: Busch, Stein, Farn, Stumpf, Pilz / Wüste: Stein, Steppenhexe, Kaktus, Schädel, Gras, Säule
   const cap = Math.round(N * (desert ? 0.4 : 0.55));
   for (let tries = 0; tries < cap * 6 && out.length < cap; tries++) {
     const i = Math.floor(rnd() * N), side = rnd() < 0.5 ? -1 : 1, off = t.hw[i] + 48 + rnd() * 300;
@@ -456,11 +469,11 @@ function placeDecor(t) {
     gridD.add(x, y);
     out.push({ x, y, v: kinds[Math.floor(rnd() * kinds.length)], sz: 0.8 + rnd() * 0.5 });
   }
-  if (!desert && !snow) for (const p of t.ponds) for (let q = 0; q < 9; q++) {   // Schilf am Teichrand
+  if (!desert && !snow && !volc) for (const p of t.ponds) for (let q = 0; q < 9; q++) {   // Schilf am Teichrand
     const a = rnd() * TAU, ca = Math.cos(p.ang), sa = Math.sin(p.ang), ex = Math.cos(a) * (p.rx + 12), ey = Math.sin(a) * (p.ry + 12);
     out.push({ x: p.x + ex * ca - ey * sa, y: p.y + ex * sa + ey * ca, v: 5, sz: 0.9 + rnd() * 0.5 });
   }
-  if ((desert && N > 420) || (snow && N > 260)) for (let tr = 0; tr < 60; tr++) {   // Sphinx / Weihnachtsmann als Wahrzeichen
+  if ((desert && N > 420) || ((snow || volc) && N > 260)) for (let tr = 0; tr < 60; tr++) {   // Sphinx / Weihnachtsmann als Wahrzeichen
     const i = Math.floor(rnd() * N), side = rnd() < 0.5 ? -1 : 1, off = t.hw[i] + 170 + rnd() * 120;
     const x = t.px[i] + t.nx[i] * side * off, y = t.py[i] + t.ny[i] * side * off;
     if (x < 200 || y < 200 || x > TEX - 200 || y > TEX - 200 || t.tg.near(x, y, t.hw[i] + 140) || inPond(x, y, 60)) continue;
@@ -496,7 +509,7 @@ function buildTexture(t) {
   const c = document.createElement('canvas'); c.width = c.height = TEXN;
   const g = c.getContext('2d');
   g.scale(TS, TS);
-  const D = t.world === 'desert', S = t.world === 'snow', P = PAL[t.world];
+  const D = t.world === 'desert', S = t.world === 'snow', V = t.world === 'volcano', P = PAL[t.world];
   g.fillStyle = P.g1; g.fillRect(0, 0, TEX, TEX);
   g.fillStyle = P.g2;
   for (let ty = 0; ty < TEX / 64; ty++) for (let tx = 0; tx < TEX / 64; tx++) if ((tx + ty) & 1) g.fillRect(tx * 64, ty * 64, 64, 64);
@@ -512,6 +525,18 @@ function buildTexture(t) {
     for (let n = 0; n < A / 9000; n++) { g.fillStyle = peb[(rg() * 3) | 0]; g.fillRect(rg() * TEX, rg() * TEX, 2, 2); }
     g.fillStyle = 'rgba(130,115,50,.6)';
     for (let n = 0; n < A / 24000; n++) { const x = rg() * TEX, y = rg() * TEX; g.fillRect(x, y, 1, 3); g.fillRect(x + 2, y + 1, 1, 2); g.fillRect(x - 2, y + 1, 1, 2); }
+  } else if (V) {   // Basalt: Aschefelder, Lavaadern
+    const rg = mulberry32(t.seed * 7 + 9), A = TEX * TEX;
+    for (let n = 0; n < A / 40000; n++) {
+      g.fillStyle = rg() < 0.5 ? 'rgba(130,124,136,.2)' : 'rgba(10,6,12,.3)';
+      g.beginPath(); g.ellipse(rg() * TEX, rg() * TEX, 40 + rg() * 110, 14 + rg() * 40, rg() * 3, 0, TAU); g.fill();
+    }
+    for (let n = 0; n < A / 5000; n++) { g.fillStyle = rg() < 0.5 ? '#1e1a22' : '#403a46'; g.fillRect(rg() * TEX, rg() * TEX, 2 + rg() * 3, 2); }
+    for (let n = 0; n < A / 55000; n++) {
+      let x = rg() * TEX, y = rg() * TEX, a = rg() * 6; const pts = [[x, y]];
+      for (let q = 0; q < 7; q++) { a += (rg() - 0.5) * 1.2; x += Math.cos(a) * 14; y += Math.sin(a) * 14; pts.push([x, y]); }
+      for (const [lw, col] of [[5, 'rgba(255,90,20,.22)'], [1.8, '#ff7a1a'], [0.8, '#ffd060']]) { g.strokeStyle = col; g.lineWidth = lw; g.beginPath(); g.moveTo(pts[0][0], pts[0][1]); for (const q of pts) g.lineTo(q[0], q[1]); g.stroke(); }
+    }
   } else if (S) {   // Schneeboden: Wehen, Schatten, Glitzer, Spuren
     const rg = mulberry32(t.seed * 7 + 5), A = TEX * TEX;
     for (let n = 0; n < A / 36000; n++) {
@@ -546,6 +571,13 @@ function buildTexture(t) {
     g.fillStyle = '#bfeaff'; g.beginPath(); g.ellipse(-p.rx * 0.3, -p.ry * 0.35, p.rx * 0.3, p.ry * 0.12, 0, 0, TAU); g.fill();
     g.restore();
   }
+  if (V) for (const p of t.ponds) {   // Lavaseen
+    g.save(); g.translate(p.x, p.y); g.rotate(p.ang);
+    const E = (rx, ry, c) => { g.fillStyle = c; g.beginPath(); g.ellipse(0, 0, rx, ry, 0, 0, TAU); g.fill(); };
+    E(p.rx + 14, p.ry + 14, '#1a1418'); E(p.rx + 6, p.ry + 6, '#4a2a22'); E(p.rx, p.ry, '#ff5a14'); E(p.rx * 0.86, p.ry * 0.82, '#ff8a2a'); E(p.rx * 0.5, p.ry * 0.46, '#ffc04a');
+    g.fillStyle = '#5a2a1c'; for (const [x, y, w, h] of [[-0.4, -0.2, 0.2, 0.12], [0.3, 0.25, 0.25, 0.14], [0.1, -0.45, 0.15, 0.1]]) { g.beginPath(); g.ellipse(x * p.rx, y * p.ry, w * p.rx, h * p.ry, 0.3, 0, TAU); g.fill(); }
+    g.restore();
+  }
   if (S) for (const p of t.ponds) {   // zugefrorene Teiche
     g.save(); g.translate(p.x, p.y); g.rotate(p.ang);
     g.fillStyle = '#c8d4e4'; g.beginPath(); g.ellipse(0, 0, p.rx + 18, p.ry + 18, 0, 0, TAU); g.fill();
@@ -556,7 +588,7 @@ function buildTexture(t) {
     g.fillStyle = '#ffffff'; g.beginPath(); g.ellipse(-p.rx * 0.3, -p.ry * 0.35, p.rx * 0.3, p.ry * 0.1, 0, 0, TAU); g.fill();
     g.restore();
   }
-  for (const p of (D || S ? [] : t.ponds)) {   // Teiche
+  for (const p of (D || S || V ? [] : t.ponds)) {   // Teiche
     g.save(); g.translate(p.x, p.y); g.rotate(p.ang);
     g.fillStyle = '#7a6a3a'; g.beginPath(); g.ellipse(0, 0, p.rx + 16, p.ry + 16, 0, 0, TAU); g.fill();
     g.fillStyle = '#c9b27a'; g.beginPath(); g.ellipse(0, 0, p.rx + 9, p.ry + 9, 0, 0, TAU); g.fill();
@@ -614,6 +646,11 @@ function buildTexture(t) {
   for (const sd of t.sands) {   // Treibsand-Felder
     g.save(); g.translate(sd.x, sd.y); g.rotate(sd.ang);
     const E = (rx, ry, c) => { g.fillStyle = c; g.beginPath(); g.ellipse(0, 0, rx, ry, 0, 0, TAU); g.fill(); };
+    if (V) {   // Lavafluss
+      E(sd.rx + 9, sd.ry + 9, '#1a1418'); E(sd.rx + 4, sd.ry + 4, '#4a2a22'); E(sd.rx, sd.ry, '#ff5a14'); E(sd.rx * 0.88, sd.ry * 0.82, '#ff8a2a'); E(sd.rx * 0.58, sd.ry * 0.5, '#ffc04a');
+      g.fillStyle = '#5a2a1c'; for (const [x, y, w, h] of [[-0.45, -0.1, 0.16, 0.12], [0.25, 0.2, 0.2, 0.14], [0.5, -0.25, 0.12, 0.1]]) { g.beginPath(); g.ellipse(x * sd.rx, y * sd.ry, w * sd.rx, h * sd.ry, 0.4, 0, TAU); g.fill(); }
+      g.restore(); continue;
+    }
     if (S) {   // Eisfläche
       E(sd.rx + 7, sd.ry + 7, '#f4f9ff'); E(sd.rx, sd.ry, '#74bde8'); E(sd.rx * 0.88, sd.ry * 0.82, '#a2dcf8'); E(sd.rx * 0.6, sd.ry * 0.55, '#c4ecff');
       g.strokeStyle = '#ffffff'; g.lineWidth = 2; g.beginPath(); g.moveTo(-sd.rx * 0.6, sd.ry * 0.1); g.lineTo(-sd.rx * 0.2, -sd.ry * 0.3); g.moveTo(sd.rx * 0.1, sd.ry * 0.5); g.lineTo(sd.rx * 0.5, sd.ry * 0.1); g.stroke();
@@ -690,9 +727,10 @@ function placeTrees(t) {
   const rnd = mulberry32(t.seed * 31 + 7), trees = [], N = t.N, sc = TEX / 2048;
   const tgrid = makeGrid(40), gap = ROAD_W / 2 + 70;
   const inPond = (x, y) => t.ponds.some(p => ((x - p.x) / (p.rx + 24)) ** 2 + ((y - p.y) / (p.ry + 24)) ** 2 < 1);
-  const desert = t.world === 'desert', snow = t.world === 'snow';
+  const desert = t.world === 'desert', snow = t.world === 'snow', volc = t.world === 'volcano';
   const kind = (x, y) => {   // Baumart nach Gebiet geclustert: Fichtenwald, Laubwald, Birkenhain / Palmenhain, Kakteenfeld
     const h = hash2(Math.floor(x / 520), Math.floor(y / 520) + t.seed), q = rnd();
+    if (volc) return q < 0.5 ? 0 : q < 0.8 ? 1 : 2;
     if (snow) return h < 0.5 ? (q < 0.6 ? 0 : q < 0.88 ? 1 : 2) : (q < 0.72 ? 0 : q < 0.82 ? 1 : 2);
     if (desert) return h < 0.45 ? (q < 0.65 ? 0 : q < 0.85 ? 1 : 2) : (q < 0.5 ? 1 : q < 0.8 ? 2 : 0);
     return h < 0.4 ? (q < 0.72 ? 0 : q < 0.9 ? 1 : 2) : h < 0.75 ? (q < 0.7 ? 1 : q < 0.85 ? 0 : 2) : (q < 0.65 ? 2 : q < 0.85 ? 1 : 0);
@@ -717,12 +755,12 @@ function placeTrees(t) {
   } else
   // Baumreihe als Waldrand entlang der Strecke (dicht, zwei Reihen, mit Lücken)
   for (let i = Math.floor(rnd() * 3); i < N; i += 3) for (const side of [-1, 1]) for (let row = 0; row < 2; row++) {
-    if (rnd() < (snow ? (row ? 0.65 : 0.3) : (row ? 0.45 : 0.1))) continue;
+    if (rnd() < (volc ? (row ? 0.75 : 0.5) : snow ? (row ? 0.65 : 0.3) : (row ? 0.45 : 0.1))) continue;
     const off = t.hw[i] + 92 + row * 48 + rnd() * 24;
     put(t.px[i] + t.nx[i] * side * off, t.py[i] + t.ny[i] * side * off, true);
   }
   // wenige Einzelbäume dahinter
-  const cap = Math.round((desert ? 16 : snow ? 22 : 30) * sc * sc);
+  const cap = Math.round((desert ? 16 : snow ? 22 : volc ? 16 : 30) * sc * sc);
   for (let tries = 0, n = 0; tries < cap * 8 && n < cap; tries++) {
     const i = Math.floor(rnd() * N), side = rnd() < 0.5 ? -1 : 1, off = ROAD_W / 2 + 190 + rnd() * (desert ? 520 : 320);
     const before = trees.length;
@@ -1104,12 +1142,78 @@ const snowSpr = (() => {
   };
 })();
 
+const volcSpr = (() => {
+  const mkc = (w, h, fn) => { const cv = document.createElement('canvas'); cv.width = w; cv.height = h; const g = cv.getContext('2d'); fn(g); return cv; };
+  const R = (g, c, x, y, w, h) => { g.fillStyle = c; g.fillRect(x, y, w, h); };
+  const disc = (g, cx, cy, r, colf) => { for (let y = -r; y <= r; y++) for (let x = -r; x <= r; x++) if (x * x + y * y <= r * r + 1) { g.fillStyle = colf(x, y); g.fillRect(cx + x, cy + y, 1, 1); } };
+  const ROCK = (x, y) => (x + y > 2 ? '#25212a' : '#3c3642');
+  return {
+    deadTree: mkc(24, 36, g => {
+      R(g, '#2a2020', 10, 12, 4, 24); R(g, '#1a1414', 12, 12, 2, 24);
+      R(g, '#2a2020', 5, 10, 5, 2); R(g, '#2a2020', 3, 6, 3, 5); R(g, '#2a2020', 14, 8, 6, 2); R(g, '#2a2020', 19, 3, 3, 6); R(g, '#2a2020', 9, 4, 2, 8); R(g, '#2a2020', 8, 0, 2, 5);
+      R(g, '#ff7a1a', 11, 28, 1, 2); R(g, '#ff7a1a', 12, 18, 1, 1); R(g, '#ffb040', 4, 6, 1, 1);
+    }),
+    deadTree2: mkc(20, 28, g => { R(g, '#2a2020', 8, 8, 4, 20); R(g, '#1a1414', 10, 8, 2, 20); R(g, '#2a2020', 3, 6, 5, 2); R(g, '#2a2020', 2, 2, 2, 5); R(g, '#2a2020', 12, 5, 6, 2); R(g, '#2a2020', 16, 1, 2, 5); R(g, '#ff7a1a', 9, 20, 1, 2); }),
+    stump: mkc(16, 14, g => { R(g, '#2a2020', 3, 4, 10, 10); R(g, '#1a1414', 9, 4, 4, 10); R(g, '#3a2c2c', 3, 3, 10, 2); R(g, '#ff7a1a', 6, 8, 1, 3); R(g, '#ffb040', 6, 8, 1, 1); R(g, '#ff7a1a', 10, 6, 1, 2); }),
+    rock: mkc(24, 22, g => {
+      disc(g, 12, 12, 9, ROCK); R(g, '#25212a', 4, 17, 16, 4);
+      g.fillStyle = '#ff7a1a'; for (const [x, y, w, h] of [[8, 6, 1, 5], [9, 10, 4, 1], [13, 10, 1, 6], [6, 14, 4, 1], [15, 6, 3, 1]]) g.fillRect(x, y, w, h);
+      g.fillStyle = '#ffd060'; g.fillRect(9, 10, 1, 1); g.fillRect(13, 13, 1, 1);
+    }),
+    geyser: mkc(22, 26, g => {
+      for (let q = 0; q < 4; q++) disc(g, 11 + (q & 1) * 2 - 1, 7 - q * 1 + (q > 1 ? -2 : 0), 5 - (q >> 1), (x, y) => (y < 0 ? '#ffffff' : '#dfe8f0'));
+      R(g, '#e8f0f8', 9, 8, 4, 8); R(g, '#ffffff', 10, 6, 2, 8);
+      disc(g, 11, 20, 6, ROCK); R(g, '#3a96d8', 7, 16, 8, 3); R(g, '#8ad4ff', 8, 16, 6, 1); R(g, '#25212a', 4, 22, 14, 3);
+    }),
+    wall: mkc(24, 16, g => {
+      for (let q = 0; q < 4; q++) { const h = 10 + ((q * 3) % 4); R(g, '#3c3642', q * 6, 16 - h, 5, h); R(g, '#25212a', q * 6 + 3, 16 - h, 2, h); R(g, '#5a5260', q * 6, 16 - h, 5, 1); }
+      R(g, '#ff7a1a', 8, 8, 1, 3); R(g, '#ff7a1a', 19, 6, 1, 2);
+    }),
+    obsidian: mkc(14, 20, g => { for (const [x, h, c] of [[3, 12, '#4a3a6a'], [6, 19, '#6a4aa0'], [10, 10, '#3a2a58']]) for (let y = 0; y < h; y++) { const w = Math.max(1, Math.round(3 * (1 - Math.abs(y - h * 0.62) / (h * 0.62)))); R(g, c, x - (w >> 1), 19 - y, w, 1); } R(g, '#c8a8ff', 6, 6, 1, 4); }),
+    lavarock: mkc(18, 12, g => { disc(g, 9, 7, 5, ROCK); R(g, '#ff7a1a', 6, 5, 1, 3); R(g, '#ff7a1a', 9, 8, 3, 1); }),
+    ash: mkc(24, 10, g => { for (let x = 0; x < 24; x++) { const h = Math.round(6 * Math.sin((x / 23) * Math.PI)); R(g, x > 14 ? '#6a646e' : '#8a848e', x, 9 - h, 1, h + 1); } }),
+    bones: mkc(14, 10, g => { disc(g, 5, 5, 3, () => '#e8e0cc'); R(g, '#222', 4, 4, 1, 2); R(g, '#222', 6, 4, 1, 2); R(g, '#e8e0cc', 8, 7, 6, 1); R(g, '#e8e0cc', 9, 5, 4, 1); R(g, '#c8c0aa', 2, 9, 4, 1); }),
+    vent: mkc(16, 24, g => { for (let q = 0; q < 3; q++) disc(g, 8 + (q - 1) * 2, 5 + q * 3, 4 - q * 0, () => `rgba(${90 + q * 20},${84 + q * 20},${92 + q * 20},.85)`); disc(g, 8, 19, 5, ROCK); R(g, '#ff7a1a', 6, 15, 4, 2); R(g, '#ffc04a', 7, 15, 2, 1); }),
+    burnt: mkc(20, 12, g => { disc(g, 10, 7, 5, (x, y) => (y < -1 ? '#3a2c2c' : '#241a1a')); R(g, '#ff7a1a', 7, 6, 1, 2); R(g, '#ff7a1a', 13, 8, 1, 1); R(g, '#2a2020', 3, 3, 1, 4); R(g, '#2a2020', 16, 2, 1, 5); }),
+    salamander: mkc(18, 8, g => {
+      R(g, '#e8541a', 4, 2, 10, 4); R(g, '#ffb02a', 5, 3, 8, 1); R(g, '#e8541a', 14, 2, 3, 3); R(g, '#111', 16, 2, 1, 1); R(g, '#e8541a', 0, 4, 4, 1); R(g, '#b83a10', 5, 6, 2, 2); R(g, '#b83a10', 11, 6, 2, 2);
+      R(g, '#ffd060', 2, 3, 1, 1); R(g, '#ff8a2a', 1, 2, 1, 1);
+    }),
+    golem: mkc(36, 34, g => {
+      R(g, '#25212a', 9, 26, 7, 8); R(g, '#25212a', 20, 26, 7, 8);
+      disc(g, 18, 19, 11, ROCK); R(g, '#3c3642', 2, 12, 7, 10); R(g, '#3c3642', 27, 12, 7, 10); R(g, '#25212a', 0, 20, 8, 6); R(g, '#25212a', 28, 20, 8, 6);
+      disc(g, 18, 8, 6, ROCK); R(g, '#ffb02a', 14, 6, 3, 2); R(g, '#ffb02a', 20, 6, 3, 2); R(g, '#ff5a14', 15, 11, 7, 2);
+      g.fillStyle = '#ff7a1a'; for (const [x, y, w, h] of [[14, 16, 1, 7], [15, 20, 6, 1], [21, 17, 1, 6], [11, 24, 4, 1], [25, 22, 3, 1], [4, 14, 1, 5]]) g.fillRect(x, y, w, h);
+    }),
+    fireball: mkc(14, 22, g => {
+      for (let y = 0; y < 14; y++) { const w = 1 + (y >> 2); R(g, `rgba(255,${120 + y * 6},30,${0.25 + y * 0.04})`, 7 - (w >> 1), y, w, 1); }
+      disc(g, 7, 15, 5, (x, y) => (x * x + y * y < 5 ? '#fff0a0' : '#ff7a1a')); R(g, '#ffd060', 6, 14, 3, 2);
+    }),
+    warn: mkc(48, 48, g => {
+      g.strokeStyle = 'rgba(255,60,20,.9)'; g.lineWidth = 3; g.beginPath(); g.arc(24, 24, 20, 0, Math.PI * 2); g.stroke();
+      g.fillStyle = 'rgba(255,60,20,.28)'; g.beginPath(); g.arc(24, 24, 20, 0, Math.PI * 2); g.fill();
+      g.strokeStyle = 'rgba(255,200,60,.9)'; g.lineWidth = 1.5; g.beginPath(); g.arc(24, 24, 12, 0, Math.PI * 2); g.stroke();
+    }),
+    dragon: mkc(64, 44, g => {
+      const B = '#e8e0cc', D = '#b8b098';
+      R(g, B, 14, 28, 44, 2); R(g, D, 14, 30, 44, 1); R(g, B, 58, 29, 4, 1); R(g, B, 62, 30, 2, 1);
+      for (let x = 18; x < 50; x += 5) { const hh = 12 - Math.abs(x - 32) / 3; R(g, B, x, 28 - hh, 1, hh); R(g, B, x + 1, 28 - hh, 1, 2); R(g, D, x, 30, 1, hh * 0.6); }
+      for (let x = 16; x < 56; x += 4) R(g, B, x, 26, 2, 2);
+      disc(g, 8, 28, 6, () => B); R(g, B, 0, 29, 8, 4); R(g, '#222', 5, 26, 3, 3); R(g, '#222', 0, 31, 6, 1); R(g, D, 4, 33, 6, 1); R(g, B, 4, 20, 2, 6); R(g, B, 10, 21, 2, 5); R(g, B, 3, 18, 2, 3);
+      R(g, B, 14, 31, 2, 12); R(g, B, 38, 31, 2, 12); R(g, B, 12, 43, 5, 1); R(g, B, 36, 43, 5, 1);
+      R(g, '#ff7a1a', 6, 28, 1, 1);
+    }),
+  };
+})();
+
 const WORLD_SPR = {
   forest: { trees: treeSprites, treeW: TREE_W, decor: DECOR_SPR, decorW: DECOR_W, bounce: forestSpr.bounce, bounceW: 36, post: forestSpr.fence, big: forestSpr.deer, bigW: 34, small: forestSpr.hare, smallW: 20, bigHop: 4, smallHop: 7 },
   desert: { trees: [desertSpr.palm, desertSpr.cactus, desertSpr.barrel], treeW: [46, 36, 22], decor: [desertSpr.rock, desertSpr.tumble, desertSpr.scactus, desertSpr.skull, desertSpr.tuft, desertSpr.column, desertSpr.palm, desertSpr.sphinx],
     decorW: [24, 16, 12, 12, 14, 18, 46, 120], bounce: desertSpr.agave, bounceW: 34, post: desertSpr.wall, big: desertSpr.camel, bigW: 44, small: desertSpr.lizard, smallW: 18, bigHop: 2, smallHop: 2 },
   snow: { trees: [snowSpr.fir, snowSpr.firDeco, snowSpr.firSmall], treeW: [34, 36, 24], decor: [snowSpr.bush, snowSpr.rock, snowSpr.pile, snowSpr.crystal, snowSpr.cane, snowSpr.lantern, snowSpr.firDeco, snowSpr.santa],
-    decorW: [22, 22, 26, 14, 12, 10, 40, 74], bounce: snowSpr.gift, bounceW: 30, post: snowSpr.fence, big: snowSpr.yeti, bigW: 40, small: snowSpr.penguin, smallMove: snowSpr.penguinSlide, smallW: 14, smallMoveW: 22, bigHop: 3, smallHop: 0 },
+    decorW: [22, 22, 26, 14, 12, 10, 40, 74], bounce: snowSpr.gift, bounceW: 30, post: snowSpr.fence, big: snowSpr.yeti, bigW: 40, pair: snowSpr.snowman, pairW: 30, small: snowSpr.penguin, smallMove: snowSpr.penguinSlide, smallW: 14, smallMoveW: 22, bigHop: 3, smallHop: 0 },
+  volcano: { trees: [volcSpr.deadTree, volcSpr.deadTree2, volcSpr.stump], treeW: [30, 24, 18], decor: [volcSpr.obsidian, volcSpr.lavarock, volcSpr.ash, volcSpr.bones, volcSpr.vent, volcSpr.burnt, volcSpr.deadTree, volcSpr.dragon],
+    decorW: [14, 20, 26, 16, 18, 22, 30, 84], bounce: volcSpr.geyser, bounceW: 32, post: volcSpr.wall, big: volcSpr.golem, bigW: 44, pair: volcSpr.rock, pairW: 34, small: volcSpr.salamander, smallW: 20, bigHop: 1, smallHop: 1 },
 };
 
 const SHELL_ROWS = [
@@ -1183,7 +1287,7 @@ function tintedKart(k) {
 
 /* ================= Spielzustand ================= */
 let track = null, karts = [], player = null;
-let projs = [], drops = [], fx = [];
+let projs = [], drops = [], fx = [], fireballs = [], fbT = 3;
 let state = 'countdown', cdTime = 3.2, raceTime = 0, simTime = 0, paused = false, demo = false, mode = 'menu', raceDiff = 1;
 const cam = { x: 0, y: 0, ang: 0 };
 const input = { left: false, right: false, drift: false, itemTap: false };
@@ -1198,7 +1302,7 @@ function startRace(seed, o = {}) {
   raceDiff = o.diff ?? settings.diff;
   try { history.replaceState(null, '', demo || mode === 'gp' ? location.pathname + location.search : '#' + codeOf(track)); } catch (_) {}
   const N = track.N, rnd = mulberry32(seed + 99), D = DIFFS[raceDiff];
-  projs = []; drops = []; fx = [];
+  projs = []; drops = []; fx = []; fireballs = []; fbT = 3;
   for (const b of track.boxes) { b.alive = true; b.t = 0; }
   for (const c of track.crates) { c.alive = true; c.t = 0; }
   resetAnimals(track);
@@ -1546,6 +1650,7 @@ function updateWorld(dt) {
       if (idxGap(k.idx, sd.idx, N) > 7) continue;
       const dx = k.x - sd.x, dy = k.y - sd.y, c = Math.cos(sd.ang), s = Math.sin(sd.ang), lx = dx * c + dy * s, ly = -dx * s + dy * c;
       if ((lx / sd.rx) ** 2 + (ly / sd.ry) ** 2 < 1) {
+        if (track.world === 'volcano') { if (hit(k, 'banana')) { stats.sands++; fx.push({ type: 'boom', x: k.x, y: k.y, t: 0, dur: 0.45, r: 28 }); } break; }
         if (track.world === 'snow') { if (k.iceT <= 0.05) stats.sands++; k.iceT = 0.3; break; }
         if (k.sandT <= 0.05) { fx.push({ type: 'puff', x: k.x, y: k.y, t: 0, dur: 0.35, r: 24 }); stats.sands++; }
         k.sandT = 0.35; break;
@@ -1584,6 +1689,23 @@ function updateWorld(dt) {
     } else { a.wait -= dt; if (a.wait <= 0) { a.s = -a.s; a.state = 0; a.u = 0; } }
     placeAnimal(track, a);
   }
+  if (track.weather === 'verupt' && state === 'race') {   // Feuerbälle vom Vulkan
+    fbT -= dt;
+    const pk = karts.find(k => k.isP);
+    if (fbT <= 0 && pk) {
+      fbT = 1.4 + Math.random() * 1.6;
+      const i = (pk.idx + 8 + ((Math.random() * 16) | 0)) % track.N, lat = (Math.random() * 2 - 1) * track.hw[i] * 0.8;
+      fireballs.push({ x: track.px[i] + track.nx[i] * lat, y: track.py[i] + track.ny[i] * lat, t: 0, dur: 1.4 });
+    }
+  }
+  for (const b of fireballs) {
+    b.t += dt;
+    if (b.t >= b.dur) {
+      b.dead = true; fx.push({ type: 'boom', x: b.x, y: b.y, t: 0, dur: 0.5, r: 44 });
+      for (const k of karts) if (Math.hypot(k.x - b.x, k.y - b.y) < 34 && hit(k, 'banana')) stats.animals++;
+    }
+  }
+  fireballs = fireballs.filter(b => !b.dead);
   for (const f of fx) f.t += dt;
   fx = fx.filter(f => f.t < f.dur);
 }
@@ -1745,15 +1867,15 @@ const SAVE_KEY = 'freshkart.saved';
 const PAUSE = { x: 96, y: 54, w: 24, h: 22 };
 const menuEl = document.getElementById('menu');
 const homeEl = document.getElementById('home');
-function codeOf(t) { return t.seed + '-' + 'KML'[t.len] + 'SNB'[t.wid] + (t.world === 'desert' ? 'D' : t.world === 'snow' ? 'W' : ''); }
+function codeOf(t) { return t.seed + '-' + 'KML'[t.len] + 'SNB'[t.wid] + (t.world === 'desert' ? 'D' : t.world === 'snow' ? 'W' : t.world === 'volcano' ? 'V' : ''); }
 function parseCode(str) {
-  const m = /^\s*#?(\d{1,9})(?:\s*-\s*([KML])([SNB])([WD])?)?\s*$/i.exec(str || '');
+  const m = /^\s*#?(\d{1,9})(?:\s*-\s*([KML])([SNB])([WDV])?)?\s*$/i.exec(str || '');
   if (!m || !(parseInt(m[1], 10) > 0)) return null;
   return {
     seed: parseInt(m[1], 10),
     len: m[2] ? 'KML'.indexOf(m[2].toUpperCase()) : settings.len,
     wid: m[3] ? 'SNB'.indexOf(m[3].toUpperCase()) : settings.wid,
-    world: m[4] ? (m[4].toUpperCase() === 'D' ? 'desert' : 'snow') : 'forest',
+    world: m[4] ? ({ D: 'desert', W: 'snow', V: 'volcano' })[m[4].toUpperCase()] : 'forest',
   };
 }
 function loadSaved() {
@@ -1781,7 +1903,7 @@ function savedHtml() {
   let h = '<ul class="saved">';
   for (const s of saved) {
     const c = codeOf(s);
-    h += `<li><span>${s.world === 'desert' ? '🏜 ' : s.world === 'snow' ? '❄ ' : '🌲 '}#${c}${s.best ? ' · ' + fmt(s.best) : ''}</span><button data-a="load" data-k="${c}">Fahren</button><button class="alt" data-a="del" data-k="${c}">✕</button></li>`;
+    h += `<li><span>${s.world === 'desert' ? '🏜 ' : s.world === 'snow' ? '❄ ' : s.world === 'volcano' ? '🌋 ' : '🌲 '}#${c}${s.best ? ' · ' + fmt(s.best) : ''}</span><button data-a="load" data-k="${c}">Fahren</button><button class="alt" data-a="del" data-k="${c}">✕</button></li>`;
   }
   return h + '</ul>';
 }
@@ -1812,7 +1934,7 @@ const WORLDS = [                       // need = Punkte fürs Freischalten im Gr
   { id: 'forest', name: 'Wald', need: 0, ready: true },
   { id: 'desert', name: 'Wüste', need: 60, ready: true },
   { id: 'snow', name: 'Schnee', need: 140, ready: true },
-  { id: 'volcano', name: 'Vulkan', need: 250, ready: false },
+  { id: 'volcano', name: 'Vulkan', need: 250, ready: true },
 ];
 const account = { points: 0 };
 let curWorld = 'forest';
@@ -2018,6 +2140,16 @@ function berg(x, w, h, c) {
   ctx.fillStyle = c[1]; ctx.beginPath(); ctx.moveTo(x + w * 0.05, ay + h * 0.2); ctx.lineTo(x + w * 0.2, ay + h * 0.05); ctx.lineTo(x + w * 0.5, b); ctx.lineTo(x + w * 0.02, b); ctx.closePath(); ctx.fill();
   ctx.fillStyle = 'rgba(255,255,255,.35)'; ctx.fillRect(x - w * 0.14, ay + 2, 3, h * 0.4);
 }
+function volcano(x, w, h, c) {
+  const b = HOR + 1, X = WX[track.weather];
+  ctx.fillStyle = c[0]; ctx.beginPath(); ctx.moveTo(x - w / 2, b); ctx.lineTo(x - w * 0.1, b - h); ctx.lineTo(x + w * 0.1, b - h); ctx.lineTo(x + w / 2, b); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = c[1]; ctx.beginPath(); ctx.moveTo(x + w * 0.02, b - h); ctx.lineTo(x + w * 0.1, b - h); ctx.lineTo(x + w / 2, b); ctx.lineTo(x + w * 0.1, b); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = '#ff6a1a'; ctx.fillRect(x - w * 0.1, b - h - 1, w * 0.2, 2);
+  ctx.strokeStyle = 'rgba(255,110,30,.85)'; ctx.lineWidth = 1.4;
+  for (const [d0, d1] of [[-0.06, -0.2], [0.03, 0.12], [0.08, 0.3]]) { ctx.beginPath(); ctx.moveTo(x + w * d0, b - h + 1); ctx.lineTo(x + w * d1, b - h * 0.35); ctx.stroke(); }
+  for (let q = 0; q < 4; q++) { ctx.fillStyle = `rgba(78,66,70,${0.75 - q * 0.14})`; ctx.beginPath(); ctx.arc(x + Math.sin(simTime * 0.5 + q) * 3 + q * 3, b - h - 6 - q * 8, 5 + q * 1.5, 0, TAU); ctx.fill(); }
+  if (X.glow || X.stars) glows.push(x, b - h, 5, '#ff6a1a');
+}
 function houses(x, night) {
   const b = HOR - 2;
   for (let q = 0; q < 3; q++) {
@@ -2051,13 +2183,14 @@ function drawGlows() {
 }
 function drawSnow() {
   const X = WX[track.weather], fl = X.flk, n = Math.round((gfxLow ? 34 : 75) * fl), gl = state === 'race' ? gustAt(raceTime, track.windPh) : 0;
-  const vx = fl > 2 ? -120 - 60 * gl : -8, vy = fl > 2 ? 95 : 38;
-  ctx.fillStyle = 'rgba(255,255,255,.88)';
+  const vx = fl > 2 ? -120 - 60 * gl : -8, vy = X.flkUp ? -34 : X.flkSlow ? 24 : fl > 2 ? 95 : 38;
+  ctx.fillStyle = X.flkCol || 'rgba(255,255,255,.88)'; if (X.flkUp) ctx.globalCompositeOperation = 'lighter';
   for (let i = 0; i < n; i++) {
     const sz = i % 4 === 0 ? 2 : 1, ph = i * 1.7;
     const x = ((((i * 0.618034) % 1) * W + Math.sin(simTime * 1.3 + ph) * 6 + simTime * vx) % W + W) % W, y = ((((i * 0.754877) % 1) * H + simTime * (vy + (i % 5) * 12)) % H + H) % H;
     ctx.fillRect(x, y, sz, sz);
   }
+  ctx.globalCompositeOperation = 'source-over';
 }
 function pyramid(x, w, h, c) {
   const b = HOR + 1, ay = b - h;
@@ -2067,7 +2200,7 @@ function pyramid(x, w, h, c) {
   for (let yy = ay + 4; yy < b; yy += 4) { const f = (yy - ay) / h; ctx.fillRect(x - f * w / 2, yy, f * w, 1); }
 }
 function drawSky() {
-  const X = WX[track.weather], desert = track.world === 'desert', snow = track.world === 'snow';
+  const X = WX[track.weather], desert = track.world === 'desert', snow = track.world === 'snow', volc = track.world === 'volcano';
   const g = ctx.createLinearGradient(0, 0, 0, HOR);
   g.addColorStop(0, X.sky[0]); g.addColorStop(1, X.sky[1]);
   ctx.fillStyle = g; ctx.fillRect(0, 0, W, HOR + 1);
@@ -2084,7 +2217,7 @@ function drawSky() {
     const sx = W / 2 + wrap(0.35 - cam.ang) * F, sy = HOR - X.sunY - 12;
     if (sx > -30 && sx < W + 30) { ctx.fillStyle = 'rgba(190,205,255,.22)'; ctx.beginPath(); ctx.arc(sx, sy, 20, 0, TAU); ctx.fill(); ctx.fillStyle = '#eef2ff'; ctx.beginPath(); ctx.arc(sx, sy, 10, 0, TAU); ctx.fill(); ctx.fillStyle = X.sky[0]; ctx.beginPath(); ctx.arc(sx + 5, sy - 2, 8, 0, TAU); ctx.fill(); }
   } else if (X.sun) {
-    const sx = W / 2 + wrap(0.35 - cam.ang) * F, sy = HOR - (desert || snow ? X.sunY : 14);
+    const sx = W / 2 + wrap(0.35 - cam.ang) * F, sy = HOR - (desert || snow || volc ? X.sunY : 14);
     if (sx > -30 && sx < W + 30) { ctx.fillStyle = 'rgba(255,240,190,.35)'; ctx.beginPath(); ctx.arc(sx, sy, 22, 0, TAU); ctx.fill(); ctx.fillStyle = '#fff6d0'; ctx.beginPath(); ctx.arc(sx, sy, 11, 0, TAU); ctx.fill(); }
   }
   if (X.cloud > 0) {
@@ -2096,14 +2229,14 @@ function drawSky() {
       ctx.fillRect(x - 16, y, 32, 6); ctx.fillRect(x - 10, y - 4, 20, 5); ctx.fillRect(x - 22, y + 3, 14, 4);
     }
   }
-  if (desert || snow) {   // ferne Dünen, Pyramiden / Eisberge, nahe Dünen (+ Häuser)
+  if (desert || snow || volc) {   // ferne Dünen, Pyramiden / Eisberge, nahe Dünen (+ Häuser)
     ctx.fillStyle = X.dune[1];
     for (let x = 0; x < W; x += 2) {
       const a = cam.ang + Math.atan((x - W / 2) / F);
       const h = 14 + 8 * Math.abs(Math.sin(a * 1.4 + 3)) + 3 * Math.sin(a * 5);
       ctx.fillRect(x, HOR - h, 2, h);
     }
-    for (const p of track.pyr) { if (p[3] === 1) continue; const x = W / 2 + wrap(p[0] - cam.ang) * F; if (x > -60 && x < W + 60) (snow ? berg : pyramid)(x, p[1], p[2], X.pyr); }
+    for (const p of track.pyr) { if (p[3] === 1) continue; const x = W / 2 + wrap(p[0] - cam.ang) * F; if (x > -60 && x < W + 60) (volc ? volcano : snow ? berg : pyramid)(x, p[1], p[2], X.pyr); }
     ctx.fillStyle = X.dune[0];
     for (let x = 0; x < W; x += 2) {
       const a = cam.ang + Math.atan((x - W / 2) / F);
@@ -2182,10 +2315,10 @@ function drawSprites() {
   for (const t of track.trees) add(t.x, t.y, t.o || (t.o = { spr: WS.trees[t.v], w: WS.treeW[t.v] * t.sz }), tz);
   if (dz) for (const d of track.decor) add(d.x, d.y, d.o || (d.o = { spr: WS.decor[d.v], w: WS.decorW[d.v] * d.sz }), d.v === 7 ? 1500 : dz);
   for (const p of track.posts) add(p.x, p.y, p.o || (p.o = { spr: WS.post, w: 32, shadow: 0 }), low ? 500 : 800);
-  if (track.world === 'snow') for (const l of track.logs) {   // Schneemänner (zwei nebeneinander)
+  if (WS.pair) for (const l of track.logs) {   // Schneemänner / Lavafelsen (zwei nebeneinander)
     const ox = -Math.sin(l.ang) * 13, oy = Math.cos(l.ang) * 13;
-    add(l.x + ox, l.y + oy, l.o1 || (l.o1 = { spr: snowSpr.snowman, w: 30, shadow: 0.8 }));
-    add(l.x - ox, l.y - oy, l.o2 || (l.o2 = { spr: snowSpr.snowman, w: 30, shadow: 0.8 }));
+    add(l.x + ox, l.y + oy, l.o1 || (l.o1 = { spr: WS.pair, w: WS.pairW, shadow: 0.8 }));
+    add(l.x - ox, l.y - oy, l.o2 || (l.o2 = { spr: WS.pair, w: WS.pairW, shadow: 0.8 }));
   } else for (const l of track.logs) add(l.x, l.y, l.o || (l.o = { spr: l.tilt > 0 ? forestSpr.logR : forestSpr.logL, w: 62, shadow: 0.9 }));
   for (const b of track.bouncers) add(b.x, b.y, { spr: WS.bounce, w: WS.bounceW * (1 + Math.max(0, b.t || 0) * 0.5), shadow: 0.7 });
   for (const a of track.animals) {
@@ -2201,6 +2334,10 @@ function drawSprites() {
   for (const p of projs) {
     const w = { green: 24, red: 24, blue: 28, rocket: 18, glove: 24 }[p.type];
     add(p.x, p.y, { spr: SPR[p.type], w, lift: 8, shadow: 0.7 });
+  }
+  for (const b of fireballs) {
+    add(b.x, b.y, { spr: volcSpr.warn, w: 30 + 30 * (b.t / b.dur), flat: true });
+    add(b.x, b.y, { spr: volcSpr.fireball, w: 22, lift: Math.pow(1 - b.t / b.dur, 1.4) * 170 + 6, shadow: 0.9 });
   }
   for (const f of fx) add(f.x, f.y, { fx: f });
   for (const k of karts) {
@@ -2218,7 +2355,7 @@ function drawSprites() {
         ctx.fillStyle = `rgba(255,245,170,${0.9 - 0.9 * p})`;
         ctx.beginPath(); ctx.ellipse(it.sx, by - rr * 0.5, rr * 0.55, rr * 0.45, 0, 0, TAU); ctx.fill();
       } else {
-        ctx.fillStyle = track.world === 'snow' ? `rgba(244,248,255,${0.9 - 0.9 * p})` : `rgba(190,140,80,${0.85 - 0.85 * p})`;
+        ctx.fillStyle = track.world === 'volcano' ? `rgba(120,114,122,${0.8 - 0.8 * p})` : track.world === 'snow' ? `rgba(244,248,255,${0.9 - 0.9 * p})` : `rgba(190,140,80,${0.85 - 0.85 * p})`;
         ctx.beginPath(); ctx.ellipse(it.sx, by - rr * 0.4, rr, rr * 0.6, 0, 0, TAU); ctx.fill();
       }
       continue;
@@ -2307,7 +2444,7 @@ function render() {
     ctx.globalCompositeOperation = 'source-over';
   }
   if (X.aurora) drawAurora();
-  if (X.stars && glows.length) drawGlows();
+  if ((X.stars || X.glow) && glows.length) drawGlows();
   if (X.part === 'rain') drawRain(); else if (X.part === 'sand') drawSand(); else if (X.part === 'snow') drawSnow();
   drawHUD();
   if ((track.weather === 'storm' || track.weather === 'blizzard') && state === 'race') {
