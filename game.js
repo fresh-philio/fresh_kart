@@ -2,10 +2,10 @@
 /* Fresh Kart v0.0.3 – Mode-7-Prototyp
    Prozedurale Strecke, 6 Kart-Rennen, Items, Boost-Pads, Rampen, Kisten. */
 (() => {
-const VERSION = '0.5.0';
+const VERSION = '0.5.1';
 
 /* ================= Konfiguration ================= */
-const W = 216;                 // interne Renderbreite (Pixel-Look)
+let W = 216;                   // interne Renderbreite (Pixel-Look); im Querformat breiter, siehe layout()
 let H = 384, HOR = 129;        // Höhe + Horizontzeile, werden in layout() gesetzt
 const F = 120;                 // Brennweite
 const CAM_H = 110;             // Kamerahöhe
@@ -1971,7 +1971,7 @@ function update(dt) {
 
 function nextDemo() { const rw = WORLDS.filter(w => w.ready); startRace(1 + Math.floor(Math.random() * 99999), { demo: true, len: 0, wid: 1, world: rw[Math.floor(Math.random() * rw.length)].id }); }
 function again() { launch(() => startRace(track.seed, { len: track.len, wid: track.wid, world: track.world })); }
-function newTrack() { if (mode === 'gp') return; mode = 'quick'; launch(() => startRace(1 + Math.floor(Math.random() * 99999))); }
+function newTrack() { if (mode === 'gp') return; mode = 'quick'; curWorld = randWorld(); launch(() => startRace(1 + Math.floor(Math.random() * 99999))); }
 function esc(s) { return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 const loadEl = document.getElementById('loading');
 function launch(fn) {
@@ -2630,7 +2630,9 @@ function render() {
 
 /* ================= Setup ================= */
 function layout() {
-  H = clamp(Math.round(W * (innerHeight / innerWidth)), 330, 480);
+  const land = innerWidth > innerHeight * 1.1;   // Querformat: niedrigere Auflösung, dafür breiteres Sichtfeld
+  if (land) { H = 240; W = clamp(Math.round(H * innerWidth / innerHeight), 320, 560); }
+  else { W = 216; H = clamp(Math.round(W * (innerHeight / innerWidth)), 330, 480); }
   HOR = Math.round(H * 0.335);
   canvas.width = W; canvas.height = H;
   const s = Math.min(innerWidth / W, innerHeight / H);
