@@ -2,7 +2,7 @@
 /* Fresh Kart v0.0.3 – Mode-7-Prototyp
    Prozedurale Strecke, 6 Kart-Rennen, Items, Boost-Pads, Rampen, Kisten. */
 (() => {
-const VERSION = '0.4.0';
+const VERSION = '0.5.0';
 
 /* ================= Konfiguration ================= */
 const W = 216;                 // interne Renderbreite (Pixel-Look)
@@ -19,11 +19,24 @@ const STEP = 14;               // Abstand der Spline-Punkte
 const LAPS = 3;
 const MAX_SPEED = 270;
 const GRAV = 620;
-const NAMES = ['Du', 'Kohlbert', 'Crappy', 'Inveni', 'Snake', 'Beatz'];
+const NAMES = ['Du', 'Marius', 'Luis', 'Rosa', 'Boris', 'Waldemar'];
 const KART_COLORS = [
-  { b: '#e53935', c: '#ffffff' }, { b: '#1e88e5', c: '#ffeb3b' },
-  { b: '#43a047', c: '#ffffff' }, { b: '#fdd835', c: '#e53935' },
-  { b: '#8e24aa', c: '#ffffff' }, { b: '#fb8c00', c: '#1e88e5' },
+  { b: '#1e88e5', c: '#ffffff' },   // Spieler (anpassbar)
+  { b: '#e53935', c: '#1e88e5' },   // Marius: rot-blau
+  { b: '#66bb6a', c: '#ffffff' },   // Luis: grün-weiß
+  { b: '#ec407a', c: '#ffeb3b' },   // Rosa: rosa-gelb
+  { b: '#2e7d32', c: '#fb8c00' },   // Boris: grün-orange
+  { b: '#8e24aa', c: '#fdd835' },   // Waldemar: lila-gelb
+];
+const PAL_K = ['#1e88e5', '#e53935', '#43a047', '#fdd835', '#8e24aa', '#fb8c00', '#ec407a', '#00acc1', '#212121', '#ffffff'];
+const SKINS = ['#ffd23a', '#f6d0b0', '#e0a878', '#a86f48', '#7ac86a', '#8ab4f0'];
+const SKIN_N = ['Gelb', 'Hell', 'Mittel', 'Dunkel', 'Grün', 'Blau'], EYES_N = ['Punkte', 'Groß', 'Fröhlich', 'Zwinkern', 'Wütend'], MOUTH_N = ['Lächeln', 'Grinsen', 'Staunen', 'Zunge', 'Neutral', 'Schief'], ACC_N = ['Keine', 'Brille', 'Sonnenbrille', 'Stirnband', 'Schnurrbart'];
+const FACES = [null,
+  { skin: 1, eyes: 1, mouth: 1, acc: 0 },   // Marius
+  { skin: 2, eyes: 3, mouth: 0, acc: 2 },   // Luis
+  { skin: 1, eyes: 2, mouth: 3, acc: 0 },   // Rosa
+  { skin: 3, eyes: 4, mouth: 5, acc: 4 },   // Boris
+  { skin: 0, eyes: 0, mouth: 2, acc: 1 },   // Waldemar
 ];
 const ITEM_TYPES = ['banana', 'slime', 'green', 'red', 'blue', 'rocket', 'glove', 'cat'];
 const WEIGHTS = {            // banana, slime, green, red, blue, rocket, glove, cat
@@ -40,13 +53,15 @@ const DIFFS = [
   { skill: [0.97, 1.04], rubK: 0.70, rubMin: 0.97, rubMax: 1.14, itemDelay: [0.5, 1.5], drift: false },
 ];
 const SET_KEY = 'freshkart.settings';
-const settings = { name: 'Spieler', diff: 1, len: 1, wid: 1, gfx: 0, fps: 0 };
+const settings = { name: 'Spieler', diff: 1, len: 1, wid: 1, gfx: 0, fps: 0, kb: 0, kc: 9, face: { skin: 0, eyes: 0, mouth: 0, acc: 0 } };
 function loadSettings() {
   try {
     const o = JSON.parse(localStorage.getItem(SET_KEY) || '{}');
     if (typeof o.name === 'string' && o.name.trim()) settings.name = o.name.trim().slice(0, 12);
     for (const k of ['diff', 'len', 'wid', 'gfx']) if ([0, 1, 2].includes(o[k])) settings[k] = o[k];
     if ([0, 1].includes(o.fps)) settings.fps = o.fps;
+    for (const k of ['kb', 'kc']) if (Number.isInteger(o[k]) && o[k] >= 0 && o[k] < PAL_K.length) settings[k] = o[k];
+    if (o.face && typeof o.face === 'object') for (const [k, n] of [['skin', SKINS.length], ['eyes', EYES_N.length], ['mouth', MOUTH_N.length], ['acc', ACC_N.length]]) if (Number.isInteger(o.face[k]) && o.face[k] >= 0 && o.face[k] < n) settings.face[k] = o.face[k];
   } catch (_) {}
 }
 function saveSettings() { try { localStorage.setItem(SET_KEY, JSON.stringify(settings)); } catch (_) {} }
@@ -246,6 +261,7 @@ function makeTrack(seed, len, wid, world) {
   placeMud(track);
   placePonds(track);
   placeHazards(track);
+  placeZones(track);
   buildTexture(track);
   placeTrees(track);
   placeDecor(track);
@@ -465,7 +481,7 @@ function placeDecor(t) {
     const i = Math.floor(rnd() * N), side = rnd() < 0.5 ? -1 : 1, off = t.hw[i] + 48 + rnd() * 300;
     const x = t.px[i] + t.nx[i] * side * off, y = t.py[i] + t.ny[i] * side * off;
     if (x < 40 || y < 40 || x > TEX - 40 || y > TEX - 40) continue;
-    if (t.tg.near(x, y, t.hw[i] + 42) || inPond(x, y, 6) || gridD.near(x, y, 18)) continue;
+    if (t.tg.near(x, y, t.hw[i] + 42) || inPond(x, y, 6) || gridD.near(x, y, 18) || t.zgT.near(x, y, 230) || t.zgB.near(x, y, t.hw[i] + 90)) continue;
     gridD.add(x, y);
     out.push({ x, y, v: kinds[Math.floor(rnd() * kinds.length)], sz: 0.8 + rnd() * 0.5 });
   }
@@ -480,6 +496,38 @@ function placeDecor(t) {
     out.push({ x, y, v: 7, sz: 1 }); break;
   }
   t.decor = out;
+}
+
+// Brücken (Fluss/Schlucht/Lava) und Tunnel auf geraden, freien Abschnitten; Geländer/Tunnelwände sind feste Wände (t.posts)
+function placeZones(t) {
+  const { N, ang, hw, px, py, nx, ny } = t, rnd = mulberry32(t.seed * 67 + 13);
+  t.zone = new Uint8Array(N); t.zones = []; t.portals = []; t.zgT = makeGrid(200); t.zgB = makeGrid(120);
+  if (N < 250) return;
+  const used = [...t.boxes, ...t.crates, ...t.ramps, ...t.pads, ...t.puddles, ...t.logs, ...t.sands, ...t.bouncers, ...t.animals, ...t.posts].map(o => o.idx);
+  const turn = i => Math.abs(wrap(ang[(i + 2) % N] - ang[i]));
+  const plan = [...(N < 520 ? ['bridge'] : ['bridge', 'bridge']), ...(N < 300 ? [] : N < 700 ? ['tunnel'] : ['tunnel', 'tunnel'])];
+  for (const type of plan) {
+    let done = false;
+    for (const L of type === 'bridge' ? [16, 12] : [26, 20]) {
+      for (let tr = 0; tr < 600 && !done; tr++) {
+        const a = Math.floor(16 + rnd() * (N - 34 - L)), b = a + L;
+        let ok = true;
+        for (let i = a - 3; i <= b + 3 && ok; i++) if (turn((i + N) % N) > 0.2) ok = false;
+        if (ok) for (const u of used) if (u > a - 3 && u < b + 3) { ok = false; break; }
+        if (ok && t.mudSegs.some(m => a < m.b + 8 && b > m.a - 8)) ok = false;
+        if (ok && t.zones.some(z => a < z.b + 16 && b > z.a - 16)) ok = false;
+        if (!ok) continue;
+        t.zones.push({ type, a, b }); done = true;
+        for (let i = a; i <= b; i++) { t.zone[i] = type === 'bridge' ? 1 : 2; (type === 'bridge' ? t.zgB : t.zgT).add(px[i], py[i]); }
+        for (let i = a; i <= b; i += 2) for (const sd of [-1, 1]) {
+          const lat = sd * (hw[i] + (type === 'bridge' ? 12 : 14));
+          t.posts.push({ x: px[i] + nx[i] * lat, y: py[i] + ny[i] * lat, idx: i, kind: type === 'bridge' ? 0 : 1 });
+        }
+        if (type === 'tunnel') for (const i of [a, b]) t.portals.push({ x: px[i], y: py[i], idx: i, w: (2 * (hw[i] - 4)) / 0.65 });
+      }
+      if (done) break;
+    }
+  }
 }
 
 // Wald-Welt: Schlamm-/Waldweg-Abschnitte (schwammige Traktion) mit vereinzelten Pfützen (wirken wie Schleim)
@@ -611,10 +659,22 @@ function buildTexture(t) {
     g.lineTo(px[i] - nx[i] * a, py[i] - ny[i] * a);
     g.closePath(); g.fill(); g.stroke();
   };
-  const M = t.mud, mud = i => M[i] > 0.5;
-  for (let i = 0; i < N; i++) band(i, 23, mud(i) ? P.mShoulder : P.shoulder);
-  for (let i = 0; i < N; i++) band(i, 9, mud(i) ? (((i >> 1) & 1) ? P.mCurbA : P.mCurbB) : ((i >> 1) & 1) ? P.curbA : P.curbB);
-  for (let i = 0; i < N; i++) band(i, 0, mud(i) ? (((i / 3) | 0) & 1 ? P.mRoadA : P.mRoadB) : ((i / 3) | 0) & 1 ? P.roadA : P.roadB);
+  const M = t.mud, mud = i => M[i] > 0.5, Z = t.zone;
+  const GAP = { forest: ['#2a6fb0', '#4a98d8', 'rgba(255,255,255,.35)'], desert: ['#4a2c18', '#6e4224', 'rgba(255,220,160,.25)'], snow: ['#7fb8e0', '#b8dcf4', 'rgba(255,255,255,.6)'], volcano: ['#6a2a14', '#ff5a14', 'rgba(255,220,100,.6)'] }[t.world];
+  const PLANK = { forest: ['#9a6c3a', '#8a5e30'], desert: ['#d6b57a', '#cba96c'], snow: ['#9a6c3a', '#8a5e30'], volcano: ['#4a4450', '#403a46'] }[t.world];
+  const RAILC = { forest: '#5a3e22', desert: '#a88850', snow: '#5a3e22', volcano: '#2a2430' }[t.world];
+  for (let i = 0; i < N; i++) {   // Untergrund von Brücken (Wasser/Schlucht/Lava) und Tunneln (dunkles Gestein)
+    if (Z[i] === 1) { band(i, 76, GAP[0]); band(i, 62, GAP[1]); }
+    else if (Z[i] === 2) band(i, 150, '#25252d');
+  }
+  g.strokeStyle = GAP[2]; g.lineWidth = 1.5;
+  for (let i = 0; i < N; i++) if (Z[i] === 1) for (const sd of [-1, 1]) {
+    const lat = sd * (hw[i] + 20 + ((i * 37) % 38)), x = px[i] + nx[i] * lat, y = py[i] + ny[i] * lat;
+    g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(ang[i]) * 9, y + Math.sin(ang[i]) * 9); g.stroke();
+  }
+  for (let i = 0; i < N; i++) if (!Z[i]) band(i, 23, mud(i) ? P.mShoulder : P.shoulder);
+  for (let i = 0; i < N; i++) band(i, 9, Z[i] === 1 ? RAILC : Z[i] === 2 ? '#3a3a44' : mud(i) ? (((i >> 1) & 1) ? P.mCurbA : P.mCurbB) : ((i >> 1) & 1) ? P.curbA : P.curbB);
+  for (let i = 0; i < N; i++) band(i, 0, Z[i] === 1 ? PLANK[i & 1] : mud(i) ? (((i / 3) | 0) & 1 ? P.mRoadA : P.mRoadB) : ((i / 3) | 0) & 1 ? P.roadA : P.roadB);
   // Schlamm: Fahrspuren, Mittelrücken, Flecken
   const lat = (i, f0, f1, col) => {
     const j = (i + 1) % N, a0 = hw[i] * f0, a1 = hw[i] * f1, b0 = hw[j] * f0, b1 = hw[j] * f1;
@@ -737,7 +797,7 @@ function placeTrees(t) {
   };
   const put = (x, y, big) => {
     if (x < 40 || y < 40 || x > TEX - 40 || y > TEX - 40) return;
-    if (t.tg.near(x, y, gap) || tgrid.near(x, y, 34) || inPond(x, y)) return;
+    if (t.tg.near(x, y, gap) || tgrid.near(x, y, 34) || inPond(x, y) || t.zgT.near(x, y, 230) || t.zgB.near(x, y, gap + 24)) return;
     tgrid.add(x, y);
     trees.push({ x, y, v: kind(x, y), sz: (big ? 1 : 0.8) + rnd() * 0.4 });
   };
@@ -820,11 +880,49 @@ function mk(rows, pal) {
   return cv;
 }
 const kartSprites = [];
+const faceCfg = i => (i === 0 ? settings.face : FACES[i]);
 function kartSprite(i) {
   if (kartSprites[i]) return kartSprites[i];
   const { b, c } = KART_COLORS[i];
-  return (kartSprites[i] = mk(KART_ROWS, { c, b, d: shade(b, -0.38), s: '#f2c28b', k: '#1a1a1a', w: '#ffffff' }));
+  return (kartSprites[i] = mk(KART_ROWS, { c, b, d: shade(b, -0.38), s: SKINS[faceCfg(i).skin], k: '#1a1a1a', w: '#ffffff' }));
 }
+function applyPlayerStyle() { KART_COLORS[0] = { b: PAL_K[settings.kb], c: PAL_K[settings.kc] }; delete kartSprites[0]; for (const k in faceURLs) delete faceURLs[k]; }
+const faceURLs = {};
+function faceCanvas(cfg, helm) {
+  const cv = document.createElement('canvas'); cv.width = cv.height = 24;
+  const g = cv.getContext('2d'), sk = SKINS[cfg.skin], px = (x, y, w, h, c) => { g.fillStyle = c; g.fillRect(x, y, w, h); }, K = '#1a1a1a';
+  const inside = (x, y, r) => Math.hypot(x + 0.5 - 12, y + 0.5 - 13) <= r;
+  for (let y = 0; y < 24; y++) for (let x = 0; x < 24; x++) {
+    if (!inside(x, y, 10.6)) continue;
+    if (!inside(x, y, 9.4)) { px(x, y, 1, 1, K); continue; }
+    px(x, y, 1, 1, (x + y > 26) ? shade(sk, -0.12) : sk);
+    if (y <= 7) px(x, y, 1, 1, (x < 9 && y < 5) ? shade(helm, 0.25) : helm);
+    else if (y === 8) px(x, y, 1, 1, shade(helm, -0.4));
+  }
+  const E = cfg.eyes, M = cfg.mouth;
+  if (E === 0 || E === 3 || E === 4) { px(8, 12, 2, 3, K); if (E !== 3) px(14, 12, 2, 3, K); }
+  if (E === 1) { px(7, 11, 4, 5, '#fff'); px(8, 13, 2, 2, K); px(13, 11, 4, 5, '#fff'); px(14, 13, 2, 2, K); }
+  if (E === 2) { for (const x0 of [7, 13]) { px(x0, 13, 1, 1, K); px(x0 + 1, 12, 2, 1, K); px(x0 + 3, 13, 1, 1, K); } }
+  if (E === 3) px(13, 13, 4, 1, K);
+  if (E === 4) { px(7, 10, 2, 1, K); px(9, 11, 1, 1, K); px(14, 11, 1, 1, K); px(15, 10, 2, 1, K); }
+  if (M === 0) { px(8, 17, 1, 1, K); px(9, 18, 6, 1, K); px(15, 17, 1, 1, K); }
+  if (M === 1) { px(8, 17, 8, 1, K); px(9, 18, 6, 1, '#fff'); px(9, 19, 6, 1, '#c62828'); px(10, 20, 4, 1, K); }
+  if (M === 2) { px(11, 17, 3, 3, K); px(12, 18, 1, 1, '#c62828'); }
+  if (M === 3) { px(8, 17, 1, 1, K); px(9, 18, 6, 1, K); px(15, 17, 1, 1, K); px(12, 19, 3, 2, '#e91e63'); }
+  if (M === 4) px(9, 18, 6, 1, K);
+  if (M === 5) { px(9, 18, 4, 1, K); px(13, 17, 1, 1, K); px(14, 16, 1, 1, K); }
+  const A = cfg.acc;
+  if (A === 1) for (const x0 of [6, 12]) { px(x0, 10, 6, 1, '#222'); px(x0, 16, 6, 1, '#222'); px(x0, 10, 1, 7, '#222'); px(x0 + 5, 10, 1, 7, '#222'); }
+  if (A === 2) { px(6, 11, 6, 4, '#111'); px(12, 11, 6, 4, '#111'); px(11, 12, 2, 1, '#111'); px(7, 12, 2, 1, '#666'); px(13, 12, 2, 1, '#666'); }
+  if (A === 3) for (let x = 3; x < 21; x++) for (let y = 8; y < 10; y++) if (inside(x, y, 9.4)) px(x, y, 1, 1, '#e53935');
+  if (A === 4) px(8, 15, 8, 2, '#3e2723');
+  return cv;
+}
+function faceURL(i) {
+  const cfg = faceCfg(i), helm = KART_COLORS[i].c, key = `${i}|${cfg.skin}${cfg.eyes}${cfg.mouth}${cfg.acc}|${helm}`;
+  return faceURLs[key] || (faceURLs[key] = faceCanvas(cfg, helm).toDataURL());
+}
+const faceImg = i => `<img class="fc" src="${faceURL(i)}" alt="">`;
 const TREE_W = [54, 70, 40];   // Fichte, Laubbaum, Birke (Breite in Weltmetern; Höhe folgt dem Sprite)
 const treeSprites = [
   (() => {   // Fichte: hoch, dunkel, gestaffelt
@@ -1215,6 +1313,25 @@ const WORLD_SPR = {
   volcano: { trees: [volcSpr.deadTree, volcSpr.deadTree2, volcSpr.stump], treeW: [30, 24, 18], decor: [volcSpr.obsidian, volcSpr.lavarock, volcSpr.ash, volcSpr.bones, volcSpr.vent, volcSpr.burnt, volcSpr.deadTree, volcSpr.dragon],
     decorW: [14, 20, 26, 16, 18, 22, 30, 84], bounce: volcSpr.geyser, bounceW: 32, post: volcSpr.wall, big: volcSpr.golem, bigW: 44, pair: volcSpr.rock, pairW: 34, small: volcSpr.salamander, smallW: 20, bigHop: 1, smallHop: 1 },
 };
+(() => {   // Tunnelwand und Tunnelportal je Welt (Lampen leuchten additiv)
+  const TUN = { forest: ['#76767e', '#56565e', '#4a4a52', '#ffd070'], desert: ['#c9a46a', '#a8864e', '#8a6a3a', '#ffd070'], snow: ['#a8c8e0', '#86a8c4', '#e8f4ff', '#cfeaff'], volcano: ['#34303a', '#221e26', '#18141c', '#ff7a2a'] };
+  const bricks = (g, w, h, col, mor) => { g.fillStyle = col; g.fillRect(0, 0, w, h); g.fillStyle = mor; for (let y = 0; y < h; y += 4) { g.fillRect(0, y, w, 1); for (let x = ((y >> 2) & 1) * 6; x < w; x += 12) g.fillRect(x, y, 1, 4); } };
+  for (const id in TUN) {
+    const [col, mor, cap, lamp] = TUN[id];
+    const wall = document.createElement('canvas'); wall.width = 24; wall.height = 32;
+    let g = wall.getContext('2d'); bricks(g, 24, 32, col, mor);
+    g.fillStyle = cap; g.fillRect(0, 0, 24, 3); g.fillStyle = 'rgba(0,0,0,.35)'; g.fillRect(0, 29, 24, 3);
+    g.fillStyle = '#222'; g.fillRect(9, 7, 6, 5); g.fillStyle = lamp; g.fillRect(10, 8, 4, 3);
+    wall.lights = [[0.5, 0.27, lamp]]; wall.always = true;
+    const por = document.createElement('canvas'); por.width = 80; por.height = 48;
+    g = por.getContext('2d'); bricks(g, 80, 48, col, mor); g.fillStyle = cap; g.fillRect(0, 0, 80, 4);
+    g.globalCompositeOperation = 'destination-out'; g.beginPath(); g.moveTo(14, 48); g.lineTo(14, 26); g.arc(40, 26, 26, Math.PI, 0); g.lineTo(66, 48); g.closePath(); g.fill();
+    g.globalCompositeOperation = 'source-over'; g.strokeStyle = cap; g.lineWidth = 3; g.beginPath(); g.moveTo(14, 48); g.lineTo(14, 26); g.arc(40, 26, 26, Math.PI, 0); g.lineTo(66, 48); g.stroke();
+    g.fillStyle = '#222'; g.fillRect(4, 18, 6, 5); g.fillRect(70, 18, 6, 5); g.fillStyle = lamp; g.fillRect(5, 19, 4, 3); g.fillRect(71, 19, 4, 3);
+    por.lights = [[7 / 80, 20.5 / 48, lamp], [73 / 80, 20.5 / 48, lamp]]; por.always = true;
+    WORLD_SPR[id].tunWall = wall; WORLD_SPR[id].tunPortal = por;
+  }
+})();
 
 const SHELL_ROWS = [
   '....kkkkkk....',
@@ -1302,7 +1419,7 @@ function startRace(seed, o = {}) {
   raceDiff = o.diff ?? settings.diff;
   try { history.replaceState(null, '', demo || mode === 'gp' ? location.pathname + location.search : '#' + codeOf(track)); } catch (_) {}
   const N = track.N, rnd = mulberry32(seed + 99), D = DIFFS[raceDiff];
-  projs = []; drops = []; fx = []; fireballs = []; fbT = 3;
+  projs = []; drops = []; fx = []; fireballs = []; fbT = 3; tunFade = 0;
   for (const b of track.boxes) { b.alive = true; b.t = 0; }
   for (const c of track.crates) { c.alive = true; c.t = 0; }
   resetAnimals(track);
@@ -1412,7 +1529,7 @@ function physics(k, dt) {
   const kd = Math.exp(-4.5 * dt);
   k.kvx *= kd; k.kvy *= kd;
   let gx = 0, gy = 0;
-  if ((track.weather === 'storm' || track.weather === 'blizzard') && state === 'race') { const gm = gustAt(raceTime, track.windPh) * (air ? 80 : 36); gx = Math.cos(track.wind) * gm; gy = Math.sin(track.wind) * gm; }
+  if ((track.weather === 'storm' || track.weather === 'blizzard') && state === 'race' && track.zone[k.idx] !== 2) { const gm = gustAt(raceTime, track.windPh) * (air ? 80 : 36); gx = Math.cos(track.wind) * gm; gy = Math.sin(track.wind) * gm; }
   k.x = clamp(k.x + (k.vx + k.kvx + gx) * dt, 30, TEX - 30);
   k.y = clamp(k.y + (k.vy + k.kvy + gy) * dt, 30, TEX - 30);
   k.speed = sp;
@@ -1695,7 +1812,7 @@ function updateWorld(dt) {
     if (fbT <= 0 && pk) {
       fbT = 1.4 + Math.random() * 1.6;
       const i = (pk.idx + 8 + ((Math.random() * 16) | 0)) % track.N, lat = (Math.random() * 2 - 1) * track.hw[i] * 0.8;
-      fireballs.push({ x: track.px[i] + track.nx[i] * lat, y: track.py[i] + track.ny[i] * lat, t: 0, dur: 1.4 });
+      if (!track.zone[i]) fireballs.push({ x: track.px[i] + track.nx[i] * lat, y: track.py[i] + track.ny[i] * lat, t: 0, dur: 1.4 });
     }
   }
   for (const b of fireballs) {
@@ -1915,7 +2032,7 @@ function showResult() {
   updateBest(track, player.finishTime);
   const draw = () => {
     let h = `<h2>${place === 1 ? '🏆 Platz 1!' : 'Platz ' + place}</h2><ol>`;
-    r.forEach(k => { h += `<li class="${k.isP ? 'me' : ''}">${esc(NAMES[k.id])}${k.finished ? ' · ' + fmt(k.finishTime) : ''}</li>`; });
+    r.forEach(k => { h += `<li class="${k.isP ? 'me' : ''}">${faceImg(k.id)}${esc(NAMES[k.id])}${k.finished ? ' · ' + fmt(k.finishTime) : ''}</li>`; });
     h += `</ol><div class="row"><button id="rAgain">Nochmal</button><button id="rNew">Neue Strecke</button></div>
       <div class="row" style="margin-top:10px"><button class="alt" id="rSave">${isSaved(track) ? '★ Strecke gespeichert' : '☆ Strecke speichern'} (#${codeOf(track)})</button></div>
       <div class="row" style="margin-top:10px"><button class="alt" id="rHome">Hauptmenü</button></div>`;
@@ -1975,9 +2092,9 @@ function showGpResult(r, place, el) {
   const newly = addPoints(earned); gp.unlocked.push(...newly);
   const list = (arr, fn) => '<ol>' + arr.map(fn).join('') + '</ol>';
   const medal = i => ['🥇', '🥈', '🥉'][i] || '';
-  const raceList = list(r, (k, i) => `<li class="${k.isP ? 'me' : ''}">${esc(NAMES[k.id])}${k.finished ? ' · ' + fmt(k.finishTime) : ''} <b>+${GP_POINTS[i]}</b></li>`);
+  const raceList = list(r, (k, i) => `<li class="${k.isP ? 'me' : ''}">${faceImg(k.id)}${esc(NAMES[k.id])}${k.finished ? ' · ' + fmt(k.finishTime) : ''} <b>+${GP_POINTS[i]}</b></li>`);
   const st = gpStandings();
-  const total = list(st, (k, i) => `<li class="${k.isP ? 'me' : ''}">${medal(i)} ${esc(NAMES[k.id])} · ${gp.pts[k.id]} P.</li>`);
+  const total = list(st, (k, i) => `<li class="${k.isP ? 'me' : ''}">${medal(i)} ${faceImg(k.id)}${esc(NAMES[k.id])} · ${gp.pts[k.id]} P.</li>`);
   const unl = ws => ws.length ? `<p class="unl">🔓 Neue Welt freigeschaltet: ${ws.map(w => esc(w.name)).join(', ')}</p>` : '';
   let h;
   if (!last) {
@@ -2056,6 +2173,33 @@ function mountLogo() {
   img.onerror = fallback;
   img.src = 'logo.png';
 }
+const WPV = {};
+function worldPreview(id) {
+  if (WPV[id]) return WPV[id];
+  const w = 96, h = 54, hor = 24, cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+  const g = cv.getContext('2d'); g.imageSmoothingEnabled = false;
+  const wx = { forest: 'day', desert: 'hot', snow: 'wclear', volcano: 'vclear' }[id], X = WX[wx], P = PAL[id], WS = WORLD_SPR[id];
+  const gr = g.createLinearGradient(0, 0, 0, hor); gr.addColorStop(0, X.sky[0]); gr.addColorStop(1, X.sky[1]); g.fillStyle = gr; g.fillRect(0, 0, w, hor + 1);
+  const tri = (cx, bw, bh, c) => { g.fillStyle = c; g.beginPath(); g.moveTo(cx - bw / 2, hor); g.lineTo(cx, hor - bh); g.lineTo(cx + bw / 2, hor); g.closePath(); g.fill(); };
+  const hill = c => { g.fillStyle = c; g.beginPath(); g.moveTo(0, hor); for (let x = 0; x <= w; x += 4) g.lineTo(x, hor - 3 - 3 * Math.sin(x * 0.11 + id.length)); g.lineTo(w, hor); g.closePath(); g.fill(); };
+  if (id === 'forest') { hill(X.hill); g.fillStyle = '#ffffff'; g.fillRect(14, 5, 12, 3); g.fillRect(60, 9, 14, 3); }
+  if (id === 'desert') { g.fillStyle = '#fff2b0'; g.beginPath(); g.arc(78, 8, 5, 0, TAU); g.fill(); hill(X.dune[1]); tri(30, 26, 17, X.pyr[0]); tri(46, 16, 11, X.pyr[1]); hill(X.dune[0]); }
+  if (id === 'snow') { g.fillStyle = '#fffbe0'; g.beginPath(); g.arc(80, 7, 4, 0, TAU); g.fill(); hill(X.dune[1]); tri(24, 28, 14, X.pyr[0]); tri(70, 20, 10, X.pyr[0]); hill(X.dune[0]); for (const hx of [44, 52, 58]) { g.fillStyle = '#9a6a48'; g.fillRect(hx, hor - 6, 5, 4); g.fillStyle = '#f4f8ff'; g.fillRect(hx - 1, hor - 8, 7, 2); } }
+  if (id === 'volcano') { hill(X.dune[1]); tri(32, 40, 20, '#3a2a2c'); g.fillStyle = '#ff6a1a'; g.fillRect(28, hor - 20, 8, 2); g.fillStyle = 'rgba(80,68,72,.8)'; g.beginPath(); g.arc(32, hor - 25, 4, 0, TAU); g.arc(36, hor - 29, 3, 0, TAU); g.fill(); tri(74, 26, 11, '#3a2a2c'); hill(X.dune[0]); }
+  g.fillStyle = P.g1; g.fillRect(0, hor, w, h - hor);
+  g.fillStyle = P.g2; for (let q = 0; q < 6; q++) g.fillRect((q * 17 + 3) % w, hor + 4 + ((q * 7) % 20), 9, 2);
+  const road = (c, k) => { g.fillStyle = c; g.beginPath(); g.moveTo(w / 2 - 3 * k, hor); g.lineTo(w / 2 + 3 * k, hor); g.lineTo(w / 2 + 34 * k, h); g.lineTo(w / 2 - 34 * k, h); g.closePath(); g.fill(); };
+  road(P.curbB, 1.12); road(P.curbA, 1.04); road(P.roadA, 1);
+  g.fillStyle = P.mid; for (let q = 0; q < 4; q++) g.fillRect(w / 2 - 1, hor + 3 + q * 8, 2, 4);
+  const put = (spr, cx, by, sc) => { const sw = spr.width * sc, sh = spr.height * sc; g.drawImage(spr, cx - sw / 2, by - sh, sw, sh); };
+  put(WS.trees[id === 'forest' ? 0 : id === 'snow' ? 1 : 0], 12, 40, id === 'forest' ? 1 : 1.3);
+  put(WS.trees[id === 'snow' ? 0 : id === 'desert' ? 1 : 1], 86, 34, 1);
+  put(WS.big, 78, 50, id === 'snow' ? 0.8 : 0.9);
+  if (id === 'snow') put(snowSpr.snowman, 20, 52, 1.1);
+  if (id === 'desert') put(desertSpr.cactus, 16, 52, 0.9);
+  g.strokeStyle = 'rgba(0,0,0,.55)'; g.lineWidth = 2; g.strokeRect(0, 0, w, h);
+  return (WPV[id] = cv.toDataURL());
+}
 function renderHome() {
   let h = '';
   if (homeScreen === 'home') {
@@ -2064,11 +2208,15 @@ function renderHome() {
       <button data-a="gpinfo">🏆 Grand Prix</button>
       <button class="alt" data-a="tracks">★ Eigene Strecken</button>
       <button class="alt" data-a="settings">⚙ Einstellungen</button></div>
-      <p class="mut">⭐ ${account.points} Punkte · ${esc(settings.name)} · CPU ${DIFF_NAMES[settings.diff]} · ${LEN_NAMES[settings.len]} · ${WID_NAMES[settings.wid]}</p>
+      <p class="mut">${faceImg(0)} ⭐ ${account.points} Punkte · ${esc(settings.name)} · CPU ${DIFF_NAMES[settings.diff]} · ${LEN_NAMES[settings.len]} · ${WID_NAMES[settings.wid]}</p>
       <p class="mut">Fresh Kart v${VERSION}</p>`;
   } else if (homeScreen === 'settings') {
     h = `<h2>Einstellungen</h2>
       <h3>Spielername</h3><div class="row"><input id="nameIn" type="text" maxlength="12" value="${esc(settings.name)}" placeholder="Spieler"></div>
+      <h3>Dein Fahrer</h3><div class="builder"><div class="bprev"><img class="fbig" src="${faceURL(0)}" alt=""><canvas id="kartPrev" width="16" height="12"></canvas></div>
+      ${[['skin', 'Haut', SKIN_N], ['eyes', 'Augen', EYES_N], ['mouth', 'Mund', MOUTH_N], ['acc', 'Extra', ACC_N]].map(([k, l, n]) => `<div class="brow"><span>${l}</span><button data-a="face" data-k="${k}" data-d="-1">◀</button><b>${n[settings.face[k]]}</b><button data-a="face" data-k="${k}" data-d="1">▶</button></div>`).join('')}
+      <div class="bsw"><span>Kart</span>${PAL_K.map((c, i) => `<button class="sw${settings.kb === i ? ' on' : ''}" style="background:${c}" data-a="kcol" data-k="kb" data-v="${i}" aria-label="Kartfarbe"></button>`).join('')}</div>
+      <div class="bsw"><span>Helm</span>${PAL_K.map((c, i) => `<button class="sw${settings.kc === i ? ' on' : ''}" style="background:${c}" data-a="kcol" data-k="kc" data-v="${i}" aria-label="Helmfarbe"></button>`).join('')}</div></div>
       <h3>CPU-Schwierigkeit</h3>${seg('diff', DIFF_NAMES)}
       <h3>Streckenlänge</h3>${seg('len', LEN_NAMES)}
       <h3>Streckenbreite</h3>${seg('wid', WID_NAMES)}
@@ -2081,16 +2229,17 @@ function renderHome() {
       <p class="mut" style="text-align:left">${GP_RACES} zufällige Kurse, die für den ganzen Grand Prix gleich bleiben. Die Punkte pro Rennen (${GP_POINTS.join(' / ')}) gehen aufs Punktekonto und schalten neue Welten frei.</p>
       <p style="margin:8px 0">⭐ Punktekonto: <b>${account.points}</b></p>
       <h3>Welt wählen</h3><div class="col">${WORLDS.map(w => {
-        if (!unlocked(w)) return `<button disabled>🔒 ${esc(w.name)} · ab ${w.need} P.</button>`;
-        if (!w.ready) return `<button disabled>🔓 ${esc(w.name)} · bald</button>`;
-        return `<button data-a="gpstart" data-w="${w.id}">▶ ${esc(w.name)}</button>`;
+        const im = `<img class="wimg" src="${worldPreview(w.id)}" alt="">`;
+        if (!unlocked(w)) return `<button class="wcard lock" disabled>${im}<span>🔒 ${esc(w.name)} · ab ${w.need} P.</span></button>`;
+        if (!w.ready) return `<button class="wcard lock" disabled>${im}<span>🔓 ${esc(w.name)} · bald</span></button>`;
+        return `<button class="wcard" data-a="gpstart" data-w="${w.id}">${im}<span>▶ ${esc(w.name)}</span></button>`;
       }).join('')}</div>
       <p class="mut">CPU ${DIFF_NAMES[settings.diff]} · ${LEN_NAMES[settings.len]} · ${WID_NAMES[settings.wid]}</p>
       <div class="col" style="margin-top:10px"><button class="alt" data-a="back">Zurück</button></div>`;
   } else if (homeScreen === 'qworld') {
     h = `<h2>Schnelles Spiel</h2><h3>Welt wählen</h3><div class="col">${WORLDS.map(w => w.ready
-      ? `<button data-a="qstart" data-w="${w.id}">▶ ${esc(w.name)}</button>`
-      : `<button disabled>${esc(w.name)} · bald</button>`).join('')}<button class="alt" data-a="qstart" data-w="random">🎲 Zufällige Welt</button></div>
+      ? `<button class="wcard" data-a="qstart" data-w="${w.id}"><img class="wimg" src="${worldPreview(w.id)}" alt=""><span>▶ ${esc(w.name)}</span></button>`
+      : `<button class="wcard lock" disabled><img class="wimg" src="${worldPreview(w.id)}" alt=""><span>${esc(w.name)} · bald</span></button>`).join('')}<button class="alt" data-a="qstart" data-w="random">🎲 Zufällige Welt</button></div>
       <div class="col" style="margin-top:10px"><button class="alt" data-a="back">Zurück</button></div>`;
   } else {
     h = `<h2>Eigene Strecken</h2><h3>Strecke per Code</h3>
@@ -2100,6 +2249,7 @@ function renderHome() {
   }
   homeEl.innerHTML = '<div class="panel">' + h + '</div>';
   if (homeScreen === 'home') mountLogo();
+  if (homeScreen === 'settings') { const kp = document.getElementById('kartPrev'); if (kp) kp.getContext('2d').drawImage(kartSprite(0), 0, 0); }
 }
 function showHome(screen) {
   mode = 'menu'; paused = false; menuEl.hidden = true; gp = null;
@@ -2118,6 +2268,8 @@ homeEl.addEventListener('click', e => {
   else if (a === 'tracks' || a === 'settings') { homeScreen = a; renderHome(); }
   else if (a === 'back') { homeScreen = 'home'; renderHome(); }
   else if (a === 'set') { settings[b.dataset.k] = parseInt(b.dataset.v, 10); saveSettings(); renderHome(); }
+  else if (a === 'face') { const k = b.dataset.k, n = { skin: SKINS.length, eyes: EYES_N.length, mouth: MOUTH_N.length, acc: ACC_N.length }[k]; settings.face[k] = (settings.face[k] + parseInt(b.dataset.d, 10) + n) % n; applyPlayerStyle(); saveSettings(); renderHome(); }
+  else if (a === 'kcol') { settings[b.dataset.k] = parseInt(b.dataset.v, 10); applyPlayerStyle(); saveSettings(); renderHome(); }
   else if (a === 'gpstart') startGP(b.dataset.w);
   else if (a === 'del') { deleteSaved(b.dataset.k); renderHome(); }
   else if (a === 'load' || a === 'go') {
@@ -2134,6 +2286,22 @@ homeEl.addEventListener('input', e => {
 /* ================= Rendering ================= */
 let gfxLow = false, autoLow = false;
 const glows = [];   // [x, y, r, farbe] ...: nachts additiv nach dem Tint gezeichnet
+let tunFade = 0, tunLast = 0;
+function drawCeiling() {
+  ctx.globalAlpha = Math.min(1, tunFade * 1.4);
+  const gr = ctx.createLinearGradient(0, 0, 0, HOR); gr.addColorStop(0, '#0c0c12'); gr.addColorStop(1, '#30303a');
+  ctx.fillStyle = gr; ctx.fillRect(0, 0, W, HOR + 1);
+  const trav = cam.x * Math.cos(cam.ang) + cam.y * Math.sin(cam.ang);
+  for (let k = 0; k < 14; k++) {
+    const z = 40 + k * 40 - (((trav % 40) + 40) % 40);
+    if (z < 26) continue;
+    const y = HOR - (62 - CAM_H) * F / z;
+    if (y < 0) continue;
+    ctx.fillStyle = 'rgba(0,0,0,.5)'; ctx.fillRect(0, y, W, Math.max(1, (4 * F) / z / 3));
+    if (k % 2 === 0) glows.push(W / 2, y + 1, Math.max(1, (F / z) * 1.6), '#ffd070');
+  }
+  ctx.globalAlpha = 1;
+}
 function berg(x, w, h, c) {
   const b = HOR + 1, ay = b - h;
   ctx.fillStyle = c[0]; ctx.beginPath(); ctx.moveTo(x - w / 2, b); ctx.lineTo(x - w * 0.3, ay + h * 0.45); ctx.lineTo(x - w * 0.12, ay); ctx.lineTo(x + w * 0.05, ay + h * 0.2); ctx.lineTo(x + w * 0.2, ay + h * 0.05); ctx.lineTo(x + w * 0.5, b); ctx.closePath(); ctx.fill();
@@ -2300,7 +2468,6 @@ function drawRain() {
 }
 
 function drawSprites() {
-  glows.length = 0;
   const cs = Math.cos(cam.ang), sn = Math.sin(cam.ang), list = [];
   const X = WX[track.weather], fogEnd = X.fogEnd, low = gfxLow;
   const add = (x, y, o, mz) => {
@@ -2314,7 +2481,8 @@ function drawSprites() {
   const tz = low ? 900 : 1500, dz = low ? 0 : (desert ? 800 : 560);
   for (const t of track.trees) add(t.x, t.y, t.o || (t.o = { spr: WS.trees[t.v], w: WS.treeW[t.v] * t.sz }), tz);
   if (dz) for (const d of track.decor) add(d.x, d.y, d.o || (d.o = { spr: WS.decor[d.v], w: WS.decorW[d.v] * d.sz }), d.v === 7 ? 1500 : dz);
-  for (const p of track.posts) add(p.x, p.y, p.o || (p.o = { spr: WS.post, w: 32, shadow: 0 }), low ? 500 : 800);
+  for (const p of track.posts) add(p.x, p.y, p.o || (p.o = p.kind ? { spr: WS.tunWall, w: 46, shadow: 0 } : { spr: WS.post, w: 32, shadow: 0 }), low ? 500 : 800);
+  for (const p of track.portals) add(p.x, p.y, p.o || (p.o = { spr: WS.tunPortal, w: p.w, shadow: 0 }), 1400);
   if (WS.pair) for (const l of track.logs) {   // Schneemänner / Lavafelsen (zwei nebeneinander)
     const ox = -Math.sin(l.ang) * 13, oy = Math.cos(l.ang) * 13;
     add(l.x + ox, l.y + oy, l.o1 || (l.o1 = { spr: WS.pair, w: WS.pairW, shadow: 0.8 }));
@@ -2374,7 +2542,7 @@ function drawSprites() {
       ctx.fillStyle = 'rgba(0,0,0,.3)'; ctx.beginPath(); ctx.ellipse(it.sx, by, dw * 0.5 * sh, dw * 0.13 * sh, 0, 0, TAU); ctx.fill();
     }
     if (it.flat) { dh = dw * 0.3; ctx.drawImage(spr, it.sx - dw / 2, by - dh * 0.7, dw, dh); continue; }
-    if (X.stars && spr.lights && dw > 8) for (const L of spr.lights) glows.push(it.sx - dw / 2 + L[0] * dw, baseY - dh + L[1] * dh, Math.max(1.2, dw * 0.05), L[2]);
+    if ((X.stars || spr.always) && spr.lights && dw > 8) for (const L of spr.lights) glows.push(it.sx - dw / 2 + L[0] * dw, baseY - dh + L[1] * dh, Math.max(1.2, dw * 0.05), L[2]);
     if (it.flip) { ctx.save(); ctx.translate(it.sx, 0); ctx.scale(-1, 1); ctx.drawImage(spr, -dw / 2, baseY - dh, dw, dh); ctx.restore(); }
     else ctx.drawImage(spr, it.sx - dw / 2, baseY - dh, dw, dh);
     if (k && k.catT > 0) {
@@ -2433,10 +2601,14 @@ function drawHUD() {
 }
 
 function render() {
-  drawSky(); drawGround(); drawSprites();
+  glows.length = 0;
+  const dts = clamp(simTime - tunLast, 0, 0.1); tunLast = simTime;
+  tunFade += ((player && track.zone && track.zone[player.idx] === 2 ? 1 : 0) - tunFade) * Math.min(1, dts * 7);
+  drawSky(); if (tunFade > 0.01) drawCeiling(); drawGround(); drawSprites();
   const X = WX[track.weather];
+  if (tunFade > 0.01) { ctx.fillStyle = `rgba(6,6,14,${(0.55 * tunFade).toFixed(3)})`; ctx.fillRect(0, 0, W, H); }
   if (X.tint) { ctx.globalCompositeOperation = 'multiply'; ctx.fillStyle = X.tint; ctx.fillRect(0, 0, W, H); ctx.globalCompositeOperation = 'source-over'; }
-  if (X.stars) {
+  if (X.stars || tunFade > 0.3) {
     ctx.globalCompositeOperation = 'lighter';
     const gl = ctx.createRadialGradient(W / 2, H - 72, 4, W / 2, H - 72, 92);
     gl.addColorStop(0, 'rgba(120,100,60,.45)'); gl.addColorStop(1, 'rgba(0,0,0,0)');
@@ -2444,8 +2616,8 @@ function render() {
     ctx.globalCompositeOperation = 'source-over';
   }
   if (X.aurora) drawAurora();
-  if ((X.stars || X.glow) && glows.length) drawGlows();
-  if (X.part === 'rain') drawRain(); else if (X.part === 'sand') drawSand(); else if (X.part === 'snow') drawSnow();
+  if (glows.length) drawGlows();
+  if (tunFade < 0.5) { if (X.part === 'rain') drawRain(); else if (X.part === 'sand') drawSand(); else if (X.part === 'snow') drawSnow(); }
   drawHUD();
   if ((track.weather === 'storm' || track.weather === 'blizzard') && state === 'race') {
     const ga = gustAt(raceTime, track.windPh);
@@ -2497,7 +2669,7 @@ addEventListener('keyup', e => { if (!typing(e) && KEYS[e.key]) input[KEYS[e.key
 addEventListener('resize', layout);
 addEventListener('blur', () => { input.left = input.right = input.drift = false; });
 
-loadSettings(); loadAccount(); NAMES[0] = settings.name;
+loadSettings(); applyPlayerStyle(); loadAccount(); NAMES[0] = settings.name;
 layout();
 const hc = parseCode(location.hash.slice(1));
 if (AUTO || hc) {
