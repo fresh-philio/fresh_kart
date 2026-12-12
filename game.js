@@ -2,7 +2,7 @@
 /* Fresh Kart v0.0.3 – Mode-7-Prototyp
    Prozedurale Strecke, 6 Kart-Rennen, Items, Boost-Pads, Rampen, Kisten. */
 (() => {
-const VERSION = '0.6.0';
+const VERSION = '0.6.1';
 
 /* ================= Konfiguration ================= */
 let W = 216;                   // interne Renderbreite (Pixel-Look); im Querformat breiter, siehe layout()
@@ -57,8 +57,9 @@ const ACTIONS = ['left', 'right', 'drift', 'item', 'pause'];
 const ACT_N = { left: 'Links lenken', right: 'Rechts lenken', drift: 'Drift (halten)', item: 'Item benutzen', pause: 'Pause' };
 const DEF_KEYS = { left: ['KeyA', 'ArrowLeft'], right: ['KeyD', 'ArrowRight'], drift: ['Space', 'Shift'], item: ['KeyE', 'Enter'], pause: ['Escape', 'KeyP'] };
 const DEF_PAD = { left: ['a0-', 'b14'], right: ['a0+', 'b15'], drift: ['b0', 'b7'], item: ['b2', 'b5'], pause: ['b9', null] };   // Standard-Mapping: A, RT / X, RB / Start
+const DEF_KEYS2 = { left: ['ArrowLeft', null], right: ['ArrowRight', null], drift: ['ArrowDown', 'Period'], item: ['ArrowUp', 'Slash'], pause: [null, null] };   // Spieler 2 im Splitscreen
 const cloneB = o => JSON.parse(JSON.stringify(o));
-const settings = { keys: cloneB(DEF_KEYS), pad: cloneB(DEF_PAD), touch: 0, ts: 1, tl: { p: null, l: null }, name: 'Spieler', diff: 1, len: 1, wid: 1, gfx: 0, fps: 0, kb: 0, kc: 9, face: { skin: 0, eyes: 0, mouth: 0, acc: 0 } };
+const settings = { keys: cloneB(DEF_KEYS), keys2: cloneB(DEF_KEYS2), padSwap: 0, pad: cloneB(DEF_PAD), touch: 0, ts: 1, tl: { p: null, l: null }, name: 'Spieler', diff: 1, len: 1, wid: 1, gfx: 0, fps: 0, kb: 0, kc: 9, face: { skin: 0, eyes: 0, mouth: 0, acc: 0 } };
 function loadSettings() {
   try {
     const o = JSON.parse(localStorage.getItem(SET_KEY) || '{}');
@@ -66,7 +67,8 @@ function loadSettings() {
     for (const k of ['diff', 'len', 'wid', 'gfx']) if ([0, 1, 2].includes(o[k])) settings[k] = o[k];
     if ([0, 1].includes(o.fps)) settings.fps = o.fps;
     for (const k of ['touch', 'ts']) if ([0, 1, 2].includes(o[k])) settings[k] = o[k];
-    for (const [grp, re] of [['keys', /^[A-Za-z0-9]{1,20}$/], ['pad', /^(b\d{1,2}|a\d[+-])$/]]) if (o[grp] && typeof o[grp] === 'object') for (const a of ACTIONS) { const v = o[grp][a]; if (Array.isArray(v) && v.length === 2 && v.every(t => t === null || (typeof t === 'string' && re.test(t)))) settings[grp][a] = v; }
+    if ([0, 1].includes(o.padSwap)) settings.padSwap = o.padSwap;
+    for (const [grp, re] of [['keys', /^[A-Za-z0-9]{1,20}$/], ['keys2', /^[A-Za-z0-9]{1,20}$/], ['pad', /^(b\d{1,2}|a\d[+-])$/]]) if (o[grp] && typeof o[grp] === 'object') for (const a of ACTIONS) { const v = o[grp][a]; if (Array.isArray(v) && v.length === 2 && v.every(t => t === null || (typeof t === 'string' && re.test(t)))) settings[grp][a] = v; }
     for (const od of ['p', 'l']) { const l = o.tl && o.tl[od]; if (l && ['bL', 'bR', 'bD', 'bI'].every(id => Array.isArray(l[id]) && l[id].length === 2 && l[id].every(n => typeof n === 'number' && n >= 0 && n <= 1))) settings.tl[od] = l; }
     for (const k of ['kb', 'kc']) if (Number.isInteger(o[k]) && o[k] >= 0 && o[k] < PAL_K.length) settings[k] = o[k];
     if (o.face && typeof o.face === 'object') for (const [k, n] of [['skin', SKINS.length], ['eyes', EYES_N.length], ['mouth', MOUTH_N.length], ['acc', ACC_N.length]]) if (Number.isInteger(o.face[k]) && o.face[k] >= 0 && o.face[k] < n) settings.face[k] = o.face[k];
@@ -102,7 +104,8 @@ function mulberry32(a) {
 }
 
 const canvas = document.getElementById('c');
-const ctx = canvas.getContext('2d', { alpha: false });
+let ctx = canvas.getContext('2d', { alpha: false });
+const mainCtx = ctx;
 let groundImg, g32;
 
 /* ================= Streckengenerierung ================= */
@@ -528,7 +531,7 @@ function placeZones(t) {
         t.zones.push({ type, a, b }); done = true;
         for (let i = a; i <= b; i++) { t.zone[i] = type === 'bridge' ? 1 : 2; (type === 'bridge' ? t.zgB : t.zgT).add(px[i], py[i]); }
         for (let i = a; i <= b; i += 2) for (const sd of [-1, 1]) {
-          const lat = sd * (hw[i] + (type === 'bridge' ? 12 : 14));
+          const ex = Math.min(i - a, b - i), lat = sd * (hw[i] + (type === 'bridge' ? 12 : 14) + (ex >= 4 ? 0 : ex >= 2 ? 14 : 30));   // Trichter an Ein-/Ausfahrt
           t.posts.push({ x: px[i] + nx[i] * lat, y: py[i] + ny[i] * lat, idx: i, kind: type === 'bridge' ? 0 : 1 });
         }
         if (type === 'tunnel') for (const i of [a, b]) t.portals.push({ x: px[i], y: py[i], idx: i, w: (2 * (hw[i] - 4)) / 0.65 });
@@ -1411,17 +1414,22 @@ function tintedKart(k) {
 }
 
 /* ================= Spielzustand ================= */
-let track = null, karts = [], player = null;
+let track = null, karts = [], player = null, players = [];
+let splitN = 1, splitWant = false, layoutSplit = 1, views = [];
 let projs = [], drops = [], fx = [], fireballs = [], fbT = 3;
 let state = 'countdown', cdTime = 3.2, raceTime = 0, simTime = 0, paused = false, demo = false, mode = 'menu', raceDiff = 1;
-const cam = { x: 0, y: 0, ang: 0 };
+let cam = { x: 0, y: 0, ang: 0 };
 /* ================= Eingabe: Tastatur, Controller, Touch ================= */
-const input = { left: false, right: false, drift: false, itemTap: false, axis: 0 };
+const inputs = [{ left: false, right: false, drift: false, itemTap: false, axis: 0 }, { left: false, right: false, drift: false, itemTap: false, axis: 0 }];
+const input = inputs[0];
 const keysDown = new Set();
-let touchHeld = {}, padOn = new Set(), padPrev = new Set(), lastDev = 'touch', capture = null;
-const heldBy = (grp, a, set) => settings[grp][a].some(t => t && set.has(t));
-function syncInput() { for (const a of ['left', 'right', 'drift']) input[a] = !!(touchHeld[a] || heldBy('keys', a, keysDown) || heldBy('pad', a, padOn)); }
-function clearInput() { keysDown.clear(); touchHeld = {}; input.left = input.right = input.drift = false; input.axis = 0; }
+let touchHeld = {}, padOn = new Set(), padPrev = new Set(), padOnP = [new Set(), new Set()], padPrevP = [new Set(), new Set()], lastDev = 'touch', capture = null;
+const keySlots = (p, a) => (p === 0 ? (splitN > 1 ? [settings.keys[a][0]] : settings.keys[a]) : settings.keys2[a]);   // im Splitscreen nutzt Spieler 1 nur die erste Belegung
+function syncInput() {
+  for (let p = 0; p < 2; p++) for (const a of ['left', 'right', 'drift'])
+    inputs[p][a] = !!((p === 0 && touchHeld[a]) || keySlots(p, a).some(t => t && keysDown.has(t)) || settings.pad[a].some(t => t && padOnP[p].has(t)));
+}
+function clearInput() { keysDown.clear(); touchHeld = {}; for (const i of inputs) { i.left = i.right = i.drift = false; i.axis = 0; } }
 function keyToken(e) { let c = e.code || e.key || ''; if (/^(Shift|Control|Alt|Meta)(Left|Right)$/.test(c)) c = c.replace(/(Left|Right)$/, ''); if (c === 'NumpadEnter') c = 'Enter'; return c; }
 const KEY_N = { ArrowLeft: '←', ArrowRight: '→', ArrowUp: '↑', ArrowDown: '↓', Space: 'Leertaste', Shift: 'Shift', Control: 'Strg', Alt: 'Alt', Enter: 'Enter', Escape: 'Esc', Backspace: '⌫', Tab: 'Tab', Comma: ',', Period: '.', Minus: '-', Slash: '/' };
 function keyLabel(t) { if (!t) return '–'; if (KEY_N[t]) return KEY_N[t]; if (/^Key[A-Z]$/.test(t)) return t.slice(3); if (/^Digit\d$/.test(t)) return t.slice(5); if (/^Numpad/.test(t)) return 'Num ' + t.slice(6); return t; }
@@ -1434,39 +1442,45 @@ function padLabel(t) {
 }
 const togglePause = () => { if (paused) closeMenu(); else openMenu(); };
 function pollPads() {
-  const gps = (navigator.getGamepads && navigator.getGamepads()) || [], on = new Set();
-  let ax = 0;
-  for (const gp of gps) {
-    if (!gp || !gp.connected) continue;
-    gp.buttons.forEach((b, i) => { if (b.pressed || b.value > 0.5) on.add('b' + i); });
-    gp.axes.forEach((v, i) => { if (i > 7) return; if (v < -0.5) on.add('a' + i + '-'); else if (v > 0.5) on.add('a' + i + '+'); if (i === 0 && Math.abs(v) > Math.abs(ax)) ax = v; });
-  }
-  padOn = on;
+  const gps = [...((navigator.getGamepads && navigator.getGamepads()) || [])].filter(g => g && g.connected);
+  const sets = [new Set(), new Set()], ax = [0, 0], on = new Set();
+  gps.forEach((gp, n) => {
+    const p = splitN > 1 ? (n + settings.padSwap) % 2 : 0;   // Splitscreen: erster Controller = Spieler 1, zweiter = Spieler 2
+    if (splitN > 1 && n > 1) return;
+    gp.buttons.forEach((b, i) => { if (b.pressed || b.value > 0.5) sets[p].add('b' + i); });
+    gp.axes.forEach((v, i) => { if (i > 7) return; if (v < -0.5) sets[p].add('a' + i + '-'); else if (v > 0.5) sets[p].add('a' + i + '+'); if (i === 0 && Math.abs(v) > Math.abs(ax[p])) ax[p] = v; });
+  });
+  for (const st of sets) for (const t of st) on.add(t);
+  padOn = on; padOnP = sets;
   if (capture && capture.type === 'pad') {
     for (const t of [...capture.ignore]) if (!on.has(t)) capture.ignore.delete(t);
     for (const t of on) if (!capture.ignore.has(t)) { finishCapture(t); break; }
-    padPrev = on; return;
+    padPrev = on; padPrevP = sets; return;
   }
   if ([...on].some(t => !padPrev.has(t))) lastDev = 'pad';
-  for (const a of ['item', 'pause']) if (settings.pad[a].some(t => t && on.has(t) && !padPrev.has(t))) { if (a === 'item') { if (!paused) input.itemTap = true; } else togglePause(); }
+  for (let p = 0; p < 2; p++) if (settings.pad.item.some(t => t && sets[p].has(t) && !padPrevP[p].has(t)) && !paused) inputs[p].itemTap = true;
+  if (settings.pad.pause.some(t => t && on.has(t) && !padPrev.has(t))) togglePause();
   const usesAx = settings.pad.left.includes('a0-') || settings.pad.right.includes('a0+');   // Analog-Lenken, wenn der linke Stick belegt ist
-  input.axis = usesAx && Math.abs(ax) > 0.12 ? clamp((Math.abs(ax) - 0.12) / 0.78, 0, 1) * Math.sign(ax) : 0;
-  syncInput(); padPrev = on;
+  for (let p = 0; p < 2; p++) inputs[p].axis = usesAx && Math.abs(ax[p]) > 0.12 ? clamp((Math.abs(ax[p]) - 0.12) / 0.78, 0, 1) * Math.sign(ax[p]) : 0;
+  syncInput(); padPrev = on; padPrevP = sets;
 }
 function startCapture(type, a, s) { capture = { type, a, s, ignore: new Set(padOn) }; keysDown.clear(); syncInput(); }
 function finishCapture(tok) {   // null = abbrechen, '' = Belegung löschen
   const c = capture; capture = null;
   if (c && tok !== null) {
-    const grp = c.type === 'key' ? 'keys' : 'pad';
-    if (tok) for (const a of ACTIONS) settings[grp][a] = settings[grp][a].map(t => (t === tok ? null : t));
+    const grp = c.type === 'pad' ? 'pad' : c.type === 'key2' ? 'keys2' : 'keys';
+    const wipe = (g, only0) => { for (const a of ACTIONS) settings[g][a] = settings[g][a].map((t, i) => (t === tok && (!only0 || i === 0) ? null : t)); };
+    if (tok) { if (grp === 'pad') wipe('pad'); else if (grp === 'keys') { wipe('keys'); if (c.s === 0) wipe('keys2'); } else { wipe('keys2'); wipe('keys', true); } }
     settings[grp][c.a][c.s] = tok || null; saveSettings();
   }
   if (typeof renderHome === 'function' && homeScreen === 'controls' && !homeEl.hidden) renderHome();
 }
 function hintLines() {
-  const dev = lastDev === 'touch' && document.body.classList.contains('no-touch') ? 'key' : lastDev;
-  const lab = (g, a, n = 2) => settings[g][a].filter(Boolean).slice(0, n).map(g === 'keys' ? keyLabel : padLabel).join(' ');
-  if (dev === 'key') return [`Lenken: ${lab('keys', 'left')} / ${lab('keys', 'right')}`, `Drift (halten): ${lab('keys', 'drift', 1)}   Item: ${lab('keys', 'item', 1)}`];
+  let dev = lastDev === 'touch' && document.body.classList.contains('no-touch') ? 'key' : lastDev;
+  if (splitN > 1 && dev === 'touch') dev = 'key';
+  const g = player && player.pn === 1 ? 'keys2' : 'keys', n = splitN > 1 && g === 'keys' ? 1 : 2;
+  const lab = (gr, a, c = 2) => settings[gr][a].filter(Boolean).slice(0, c).map(gr === 'pad' ? padLabel : keyLabel).join(' ');
+  if (dev === 'key') return [`Lenken: ${lab(g, 'left', n)} / ${lab(g, 'right', n)}`, `Drift (halten): ${lab(g, 'drift', 1)}   Item: ${lab(g, 'item', 1)}`];
   if (dev === 'pad') return [`Lenken: ${padLabel(settings.pad.left[0])} / ${padLabel(settings.pad.right[0])}`, `Drift (halten): ${lab('pad', 'drift', 1)}   Item: ${lab('pad', 'item', 1)}`];
   return ['Lenken: ◀ ▶ unten links', 'Drift: halten · Item: tippen'];
 }
@@ -1478,6 +1492,7 @@ function helpHtml() {
     <p><b>Drift:</b> In der Kurve gedrückt halten, dann rutschst du enger durch. Über 1 s driften und loslassen = Mini-Boost, über 2 s = großer Boost.<br>Tastatur ${L('keys', 'drift')} · Controller ${L('pad', 'drift')} · Touch DRIFT</p>
     <p><b>Item:</b> Fragezeichen-Würfel einsammeln, das Item erscheint oben in der Mitte.<br>Tastatur ${L('keys', 'item')} · Controller ${L('pad', 'item')} · Touch ITEM</p>
     <p><b>Items:</b> Banane: Gegner drehen sich · Schleim: bremst länger · Grüner Panzer: geradeaus · Roter: verfolgt den Vordermann · Blauer: jagt den Führenden · Rakete: explodiert · Boxhandschuh: stößt Gegner zur Seite · Cat-Mode: kurz unverwundbar</p>
+    <p><b>Splitscreen (2 Spieler):</b> Spieler 1 nutzt jeweils die erste Tastenbelegung (${keyLabel(settings.keys.left[0])} / ${keyLabel(settings.keys.right[0])}, Drift ${keyLabel(settings.keys.drift[0])}, Item ${keyLabel(settings.keys.item[0])}), Spieler 2 ${keyLabel(settings.keys2.left[0])} / ${keyLabel(settings.keys2.right[0])}, Drift ${keyLabel(settings.keys2.drift[0])}, Item ${keyLabel(settings.keys2.item[0])}. Controller: der erste ist Spieler 1, der zweite Spieler 2.</p>
     <p><b>Strecke:</b> Gelbe/blaue Pads = Boost (blau länger) · Rampen = Sprung mit Landeboost · Schlamm, Sand und Eis verändern den Grip · Kisten sind Hindernisse · Fällst du zu weit von der Strecke, setzt dich der Rücksetz-Dienst zurück.</p>
   </div>`;
 }
@@ -1487,6 +1502,9 @@ function startRace(seed, o = {}) {
   seed = seed | 0 || 1;
   const len = o.len ?? settings.len, wid = o.wid ?? settings.wid, world = o.world ?? curWorld;
   demo = !!o.demo;
+  splitN = !demo && splitWant ? 2 : 1; NAMES[1] = splitN > 1 ? 'Spieler 2' : 'Marius';
+  document.body.classList.toggle('split', splitN > 1);
+  if (splitN !== layoutSplit) layout();
   if (!demo) curWorld = world;
   if (!track || track.seed !== seed || track.len !== len || track.wid !== wid || track.world !== world) { track = null; track = makeTrack(seed, len, wid, world); }
   raceDiff = o.diff ?? settings.diff;
@@ -1500,13 +1518,13 @@ function startRace(seed, o = {}) {
   const slots = [];
   for (let r = 0; r < 3; r++) for (let c = 0; c < 2; c++) slots.push({ r, c });
   const playerSlot = 4;
-  let cpuId = 1;
+  let cpuId = splitN > 1 ? 2 : 1;
   for (let s = 0; s < 6; s++) {
-    const isP = s === playerSlot, id = isP ? 0 : cpuId++;
+    const pn = s === playerSlot ? 0 : splitN > 1 && s === 5 ? 1 : -1, isP = pn >= 0, id = isP ? pn : cpuId++;
     const { r, c } = slots[s];
     const idx = (N - 5 - r * 4 + N) % N, lat = c ? 30 : -30;
     const k = {
-      id, isP, idx, lap: -1, finished: false, finishTime: 0, place: s + 1,
+      id, isP, pn, idx, lap: -1, finished: false, finishTime: 0, place: s + 1,
       x: track.px[idx] + track.nx[idx] * lat, y: track.py[idx] + track.ny[idx] * lat,
       ang: track.ang[idx], vx: 0, vy: 0, speed: 0, steer: 0, steerCmd: 0, cap: MAX_SPEED,
       driftHeld: false, drifting: false, wasDrift: false, driftT: 0, boostT: 0, boostPow: 1.3, dist: 0,
@@ -1517,10 +1535,11 @@ function startRace(seed, o = {}) {
     karts.push(k);
   }
   karts.sort((a, b) => a.id - b.id);
-  player = karts[0];
+  player = karts[0]; players = splitN > 1 ? [karts[0], karts[1]] : [karts[0]];
   state = demo ? 'race' : 'countdown'; cdTime = demo ? 0 : 3.2; raceTime = 0; simTime = 0;
-  cam.ang = player.ang;
-  cam.x = player.x - Math.cos(cam.ang) * CAM_BACK; cam.y = player.y - Math.sin(cam.ang) * CAM_BACK;
+  for (const h of players) h.cam = { ang: h.ang, x: h.x - Math.cos(h.ang) * CAM_BACK, y: h.y - Math.sin(h.ang) * CAM_BACK };
+  cam = player.cam;
+  if (views.length) views.forEach((v, i) => { v.tf = 0; });
   document.getElementById('result').hidden = true;
   paused = false; menuEl.hidden = true;
   if (!demo) { homeEl.hidden = true; document.body.classList.remove('in-menu'); }
@@ -1881,7 +1900,7 @@ function updateWorld(dt) {
   }
   if (track.weather === 'verupt' && state === 'race') {   // Feuerbälle vom Vulkan
     fbT -= dt;
-    const pk = karts.find(k => k.isP);
+    const pk = players[(Math.random() * players.length) | 0];
     if (fbT <= 0 && pk) {
       fbT = 1.4 + Math.random() * 1.6;
       const i = (pk.idx + 8 + ((Math.random() * 16) | 0)) % track.N, lat = (Math.random() * 2 - 1) * track.hw[i] * 0.8;
@@ -1972,15 +1991,16 @@ function aiControl(k) {
   const L2 = 2 * look * STEP;
   // Kurventempo hängt am Skill: leichte CPU bremst früher, schwere traut sich mehr
   const limit = Math.max(110, (1.95 * L2) / Math.max(curv, 0.01)) * clamp(1 + (k.skill - 0.94) * 1.2, 0.8, 1.08) * (1 - 0.1 * track.mud[k.idx]);
-  const delta = (player.lap * N + player.idx) - (k.lap * N + k.idx);
+  const delta = players.reduce((sm, h) => sm + h.lap * N + h.idx, 0) / players.length - (k.lap * N + k.idx);
   const D = DIFFS[raceDiff], rub = clamp(1 + ((delta * STEP) / 5600) * D.rubK, D.rubMin, D.rubMax);   // Abstand in Weltmetern, nicht in Rundenbruchteilen (sonst wirkt es auf langen Strecken kaum)
   k.cap = Math.min(MAX_SPEED * k.skill * rub, limit);
   k.driftHeld = !!D.drift && k.speed > 150 && Math.abs(k.steerCmd) > 0.95;
 }
 
 function playerControl(k) {
-  k.steerCmd = input.axis || (input.right ? 1 : 0) - (input.left ? 1 : 0);
-  k.driftHeld = input.drift;
+  const inp = inputs[k.pn || 0];
+  k.steerCmd = inp.axis || (inp.right ? 1 : 0) - (inp.left ? 1 : 0);
+  k.driftHeld = inp.drift;
   k.cap = MAX_SPEED;
 }
 
@@ -2017,15 +2037,16 @@ function fmt(t) {
 function update(dt) {
   simTime += dt;
   if (state === 'countdown') {
-    cdTime -= dt; input.itemTap = false;
+    cdTime -= dt; inputs[0].itemTap = inputs[1].itemTap = false;
     if (cdTime <= 0) { state = 'race'; raceTime = 0; }
   } else {
     raceTime += dt;
     ranking().forEach((k, i) => { k.place = i + 1; });
     for (const k of karts) {
-      if (k.isP && !AUTO && !demo && state === 'race') {
+      if (k.isP && !AUTO && !demo && state === 'race' && !k.finished) {
         playerControl(k);
-        if (input.itemTap) { input.itemTap = false; useItem(k); }
+        const ip = inputs[k.pn || 0];
+        if (ip.itemTap) { ip.itemTap = false; useItem(k); }
       } else { aiControl(k); aiItems(k, dt); }
       tickItem(k, dt);
       physics(k, dt);
@@ -2034,12 +2055,15 @@ function update(dt) {
     updateWorld(dt);
     updateProjs(dt);
     updateDrops(dt);
-    if (state === 'race' && player.finished) { state = 'finished'; if (demo) nextDemo(); else showResult(); }
+    if (state === 'race' && players.every(h => h.finished)) { state = 'finished'; if (demo) nextDemo(); else showResult(); }
   }
   // Kamera
-  cam.ang += wrap(player.ang - cam.ang) * Math.min(1, dt * 5);
-  cam.x = player.x - Math.cos(cam.ang) * CAM_BACK;
-  cam.y = player.y - Math.sin(cam.ang) * CAM_BACK;
+  for (const h of players) {
+    const c = h.cam;
+    c.ang += wrap(h.ang - c.ang) * Math.min(1, dt * 5);
+    c.x = h.x - Math.cos(c.ang) * CAM_BACK;
+    c.y = h.y - Math.sin(c.ang) * CAM_BACK;
+  }
 }
 
 function nextDemo() { const rw = WORLDS.filter(w => w.ready); startRace(1 + Math.floor(Math.random() * 99999), { demo: true, len: 0, wid: 1, world: rw[Math.floor(Math.random() * rw.length)].id }); }
@@ -2099,7 +2123,17 @@ function savedHtml() {
 }
 
 /* ================= Ergebnis ================= */
+function showResultSplit() {
+  const r = ranking(), el = document.getElementById('result');
+  const pl = n => r.indexOf(karts.find(k => k.pn === n)) + 1;
+  let h = `<h2>${pl(0) < pl(1) ? 'Spieler 1 gewinnt!' : 'Spieler 2 gewinnt!'}</h2><p class="mut">Spieler 1: Platz ${pl(0)} · Spieler 2: Platz ${pl(1)}</p><ol>`;
+  r.forEach(k => { h += `<li class="${k.isP ? 'me' : ''}">${faceImg(k.id)}${esc(NAMES[k.id])}${k.finished ? ' · ' + fmt(k.finishTime) : ''}</li>`; });
+  h += `</ol><div class="row"><button id="rAgain">Nochmal</button><button id="rNew">Neue Strecke</button></div><div class="row" style="margin-top:10px"><button class="alt" id="rHome">Hauptmenü</button></div>`;
+  el.innerHTML = h; el.hidden = false;
+  document.getElementById('rAgain').onclick = again; document.getElementById('rNew').onclick = newTrack; document.getElementById('rHome').onclick = () => showHome();
+}
 function showResult() {
+  if (splitN > 1) return showResultSplit();
   const r = ranking(), place = r.indexOf(player) + 1, el = document.getElementById('result');
   if (mode === 'gp') return showGpResult(r, place, el);
   updateBest(track, player.finishTime);
@@ -2139,7 +2173,7 @@ function addPoints(n) {
 }
 const unlocked = w => account.points >= w.need;
 function randSeed() { return 1 + Math.floor(Math.random() * 99999); }
-function startQuick(world) { mode = 'quick'; curWorld = world === 'random' ? randWorld() : (world || 'forest'); launch(() => startRace(randSeed())); }
+function startQuick(world, split) { splitWant = !!split; mode = 'quick'; curWorld = world === 'random' ? randWorld() : (world || 'forest'); launch(() => startRace(randSeed())); }
 function randWorld() { const rw = WORLDS.filter(w => w.ready); return rw[Math.floor(Math.random() * rw.length)].id; }
 
 /* ================= Grand Prix ================= */
@@ -2150,7 +2184,7 @@ function gpRace() { return startRace(gp.seeds[gp.i], { len: gp.len, wid: gp.wid,
 function startGP(world) {
   const seeds = [];
   while (seeds.length < GP_RACES) { const s = randSeed(); if (!seeds.includes(s)) seeds.push(s); }   // 3 Kurse, bleiben für den ganzen GP fix
-  mode = 'gp'; curWorld = world || 'forest';
+  mode = 'gp'; splitWant = false; curWorld = world || 'forest';
   gp = { i: 0, seeds, world: curWorld, len: settings.len, wid: settings.wid, diff: settings.diff, pts: [0, 0, 0, 0, 0, 0], sum: [0, 0, 0, 0, 0, 0], earned: 0, unlocked: [] };
   launch(gpRace);
 }
@@ -2224,14 +2258,14 @@ menuEl.addEventListener('click', e => {
   }
 });
 canvas.addEventListener('pointerdown', e => {
-  if (paused || demo || mode === 'menu' || state === 'finished') return;
+  if (paused || demo || splitN > 1 || mode === 'menu' || state === 'finished') return;
   const r = canvas.getBoundingClientRect(), x = ((e.clientX - r.left) / r.width) * W, y = ((e.clientY - r.top) / r.height) * H;
   if (x > PAUSE.x - 6 && x < PAUSE.x + PAUSE.w + 6 && y > PAUSE.y - 6 && y < PAUSE.y + PAUSE.h + 6) { e.preventDefault(); openMenu(); }
 });
 document.addEventListener('visibilitychange', () => { if (document.hidden) openMenu(); });
 
 /* ================= Hauptmenü ================= */
-let homeScreen = 'home', logoState = null;
+let homeScreen = 'home', logoState = null, homeSplit = false;
 function seg(key, names) {
   return '<div class="seg">' + names.map((n, i) => `<button class="${settings[key] === i ? 'sel' : ''}" data-a="set" data-k="${key}" data-v="${i}">${n}</button>`).join('') + '</div>';
 }
@@ -2283,6 +2317,7 @@ function renderHome() {
     h = `<div id="logoBox"></div><div class="col">
       <button data-a="quick">▶ Schnelles Spiel</button>
       <button data-a="gpinfo">🏆 Grand Prix</button>
+      <button class="alt" data-a="split">👥 Splitscreen (2 Spieler)</button>
       <button class="alt" data-a="tracks">★ Eigene Strecken</button>
       <button class="alt" data-a="settings">⚙ Einstellungen</button>
       <button class="alt" data-a="controls">🎮 Steuerung & Hilfe</button></div>
@@ -2303,13 +2338,15 @@ function renderHome() {
       <p class="mut">Länge und Breite gelten für neue Strecken. „Lang“ braucht mehr Speicher und Ladezeit.</p>
       <div class="col"><button class="alt" data-a="back">Zurück</button></div>`;
   } else if (homeScreen === 'controls') {
-    const rows = (grp, type) => ACTIONS.map(a => `<div class="krow"><span>${ACT_N[a]}</span>${[0, 1].map(sl => { const cp = capture && capture.type === type && capture.a === a && capture.s === sl; return `<button class="kb${cp ? ' cap' : ''}" data-a="cap" data-t="${type}" data-act="${a}" data-s="${sl}">${cp ? 'Drücke …' : (type === 'key' ? keyLabel : padLabel)(settings[grp][a][sl])}</button>`; }).join('')}</div>`).join('');
+    const rows = (grp, type) => ACTIONS.filter(a => type !== 'key2' || a !== 'pause').map(a => `<div class="krow"><span>${ACT_N[a]}</span>${[0, 1].map(sl => { const cp = capture && capture.type === type && capture.a === a && capture.s === sl; return `<button class="kb${cp ? ' cap' : ''}" data-a="cap" data-t="${type}" data-act="${a}" data-s="${sl}">${cp ? 'Drücke …' : (type === 'pad' ? padLabel : keyLabel)(settings[grp][a][sl])}</button>`; }).join('')}</div>`).join('');
     const gps = [...((navigator.getGamepads && navigator.getGamepads()) || [])].filter(g => g && g.connected);
-    const capHint = capture ? `<p class="mut">${capture.type === 'key' ? 'Neue Taste drücken · Entf = leeren · Esc = abbrechen' : 'Taste drücken oder Stick bewegen'}</p><div class="col"><button class="alt" data-a="capx">Abbrechen</button></div>` : '';
+    const capHint = capture ? `<p class="mut">${capture.type !== 'pad' ? 'Neue Taste drücken · Entf = leeren · Esc = abbrechen' : 'Taste drücken oder Stick bewegen'}</p><div class="col"><button class="alt" data-a="capx">Abbrechen</button></div>` : '';
     h = `<h2>Steuerung & Hilfe</h2>${helpHtml()}
       <h3>Tastatur</h3>${rows('keys', 'key')}${capture && capture.type === 'key' ? capHint : '<p class="mut">Auf eine Taste klicken, dann die neue Taste drücken. Pro Aktion zwei Belegungen.</p><div class="col"><button class="alt" data-a="kreset">Tastatur zurücksetzen</button></div>'}
+      <h3>Tastatur Spieler 2 (Splitscreen)</h3>${rows('keys2', 'key2')}${capture && capture.type === 'key2' ? capHint : '<p class="mut">Im Splitscreen nutzt Spieler 1 nur die erste Belegung oben, Spieler 2 diese hier.</p>'}
       <h3>Controller</h3>${gps.length ? gps.map(g => `<p class="mut">🎮 ${esc(g.id.slice(0, 46))}${g.mapping === 'standard' ? '' : ' – ungewöhnliche Belegung, bei Bedarf unten selbst belegen'}</p>`).join('') : '<p class="mut">Kein Controller erkannt. Drücke eine Taste am Controller, der Browser meldet ihn erst dann.</p>'}
       ${rows('pad', 'pad')}${capture && capture.type === 'pad' ? capHint : '<p class="mut">Namen nach Xbox-Layout (PlayStation: A = ✕, B = ○, X = □, Y = △).</p><div class="col"><button class="alt" data-a="preset">Controller zurücksetzen</button></div>'}
+      <h3>Controller-Reihenfolge (Splitscreen)</h3>${seg('padSwap', ['1. = Spieler 1', '1. = Spieler 2'])}
       <h3>Touch-Buttons</h3>${seg('touch', ['Auto', 'An', 'Aus'])}
       <h3>Button-Größe</h3>${seg('ts', ['Klein', 'Mittel', 'Groß'])}
       <div class="col" style="margin-top:8px"><button class="alt" data-a="tedit">Buttons anordnen</button></div>
@@ -2328,7 +2365,7 @@ function renderHome() {
       <p class="mut">CPU ${DIFF_NAMES[settings.diff]} · ${LEN_NAMES[settings.len]} · ${WID_NAMES[settings.wid]}</p>
       <div class="col" style="margin-top:10px"><button class="alt" data-a="back">Zurück</button></div>`;
   } else if (homeScreen === 'qworld') {
-    h = `<h2>Schnelles Spiel</h2><h3>Welt wählen</h3><div class="col">${WORLDS.map(w => w.ready
+    h = `<h2>${homeSplit ? 'Splitscreen' : 'Schnelles Spiel'}</h2><h3>Welt wählen</h3><div class="col">${WORLDS.map(w => w.ready
       ? `<button class="wcard" data-a="qstart" data-w="${w.id}"><img class="wimg" src="${worldPreview(w.id)}" alt=""><span>▶ ${esc(w.name)}</span></button>`
       : `<button class="wcard lock" disabled><img class="wimg" src="${worldPreview(w.id)}" alt=""><span>${esc(w.name)} · bald</span></button>`).join('')}<button class="alt" data-a="qstart" data-w="random">🎲 Zufällige Welt</button></div>
       <div class="col" style="margin-top:10px"><button class="alt" data-a="back">Zurück</button></div>`;
@@ -2353,15 +2390,16 @@ homeEl.addEventListener('click', e => {
   const b = e.target.closest('button[data-a]');
   if (!b) return;
   const a = b.dataset.a;
-  if (a === 'quick') { const rw = WORLDS.filter(w => w.ready); if (rw.length > 1) { homeScreen = 'qworld'; renderHome(); } else startQuick(rw[0].id); }
-  else if (a === 'qstart') startQuick(b.dataset.w);
+  if (a === 'split') { homeSplit = true; homeScreen = 'qworld'; renderHome(); }
+  else if (a === 'quick') { homeSplit = false; const rw = WORLDS.filter(w => w.ready); if (rw.length > 1) { homeScreen = 'qworld'; renderHome(); } else startQuick(rw[0].id); }
+  else if (a === 'qstart') startQuick(b.dataset.w, homeSplit);
   else if (a === 'gpinfo') { homeScreen = 'gp'; renderHome(); }
   else if (a === 'tracks' || a === 'settings' || a === 'controls') { homeScreen = a; renderHome(); }
-  else if (a === 'back') { capture = null; homeScreen = 'home'; renderHome(); }
+  else if (a === 'back') { capture = null; homeSplit = false; homeScreen = 'home'; renderHome(); }
   else if (a === 'set') { settings[b.dataset.k] = parseInt(b.dataset.v, 10); saveSettings(); if (b.dataset.k === 'touch' || b.dataset.k === 'ts') applyTouch(); renderHome(); }
   else if (a === 'cap') { startCapture(b.dataset.t, b.dataset.act, +b.dataset.s); renderHome(); }
   else if (a === 'capx') finishCapture(null);
-  else if (a === 'kreset') { settings.keys = cloneB(DEF_KEYS); saveSettings(); renderHome(); }
+  else if (a === 'kreset') { settings.keys = cloneB(DEF_KEYS); settings.keys2 = cloneB(DEF_KEYS2); saveSettings(); renderHome(); }
   else if (a === 'preset') { settings.pad = cloneB(DEF_PAD); saveSettings(); renderHome(); }
   else if (a === 'tedit') startEdit();
   else if (a === 'face') { const k = b.dataset.k, n = { skin: SKINS.length, eyes: EYES_N.length, mouth: MOUTH_N.length, acc: ACC_N.length }[k]; settings.face[k] = (settings.face[k] + parseInt(b.dataset.d, 10) + n) % n; applyPlayerStyle(); saveSettings(); renderHome(); }
@@ -2370,7 +2408,7 @@ homeEl.addEventListener('click', e => {
   else if (a === 'del') { deleteSaved(b.dataset.k); renderHome(); }
   else if (a === 'load' || a === 'go') {
     const c = parseCode(a === 'go' ? document.getElementById('seedIn').value : b.dataset.k);
-    if (c) { mode = 'quick'; launch(() => startRace(c.seed, c)); }
+    if (c) { mode = 'quick'; splitWant = false; launch(() => startRace(c.seed, c)); }
   }
 });
 homeEl.addEventListener('input', e => {
@@ -2679,8 +2717,10 @@ function drawHUD() {
   else if (player.item) ic = SPR[player.item];
   if (ic) { const sc = Math.min(22 / ic.width, 22 / ic.height), w = ic.width * sc, h = ic.height * sc; ctx.drawImage(ic, sx0 + 15 - w / 2, sy0 + 15 - h / 2, w, h); }
   // Pause-Symbol (Treffer wird in pointerdown auf dem Canvas geprüft)
-  ctx.fillStyle = 'rgba(10,10,20,.55)'; ctx.fillRect(PAUSE.x, PAUSE.y, PAUSE.w, PAUSE.h);
-  ctx.fillStyle = '#ffffff'; ctx.fillRect(PAUSE.x + 7, PAUSE.y + 5, 3, 12); ctx.fillRect(PAUSE.x + 14, PAUSE.y + 5, 3, 12);
+  if (splitN === 1) {
+    ctx.fillStyle = 'rgba(10,10,20,.55)'; ctx.fillRect(PAUSE.x, PAUSE.y, PAUSE.w, PAUSE.h);
+    ctx.fillStyle = '#ffffff'; ctx.fillRect(PAUSE.x + 7, PAUSE.y + 5, 3, 12); ctx.fillRect(PAUSE.x + 14, PAUSE.y + 5, 3, 12);
+  }
   if (state === 'countdown') {
     const n = cdTime > 2.2 ? '3' : cdTime > 1.2 ? '2' : cdTime > 0.2 ? '1' : 'GO!';
     text(n, W / 2, HOR + 60, 40, 'center', n === 'GO!' ? '#6dff6d' : '#fff');
@@ -2698,8 +2738,21 @@ function drawHUD() {
 }
 
 function render() {
-  glows.length = 0;
   const dts = clamp(simTime - tunLast, 0, 0.1); tunLast = simTime;
+  if (splitN < 2 || views.length < 2 || players.length < 2) { renderView(dts); return; }
+  const sv = { ctx, W, H, HOR, groundImg, g32, cam, player, tunFade };
+  try {
+    mainCtx.fillStyle = '#000'; mainCtx.fillRect(0, 0, canvas.width, canvas.height);
+    views.forEach((v, i) => {
+      ctx = v.cx; W = v.w; H = v.h; HOR = v.hor; groundImg = v.gi; g32 = v.g32; cam = players[i].cam; player = players[i]; tunFade = v.tf;
+      renderView(dts);
+      v.tf = tunFade;
+      mainCtx.drawImage(v.cv, v.x, v.y);
+    });
+  } finally { ({ ctx, W, H, HOR, groundImg, g32, cam, player, tunFade } = sv); }
+}
+function renderView(dts) {
+  glows.length = 0;
   tunFade += ((player && track.zone && track.zone[player.idx] === 2 ? 1 : 0) - tunFade) * Math.min(1, dts * 7);
   drawSky(); if (tunFade > 0.01) drawCeiling(); drawGround(); drawSprites();
   const X = WX[track.weather];
@@ -2727,13 +2780,26 @@ function render() {
 
 /* ================= Setup ================= */
 function layout() {
-  const land = innerWidth > innerHeight * 1.1;   // Querformat: niedrigere Auflösung, dafür breiteres Sichtfeld
-  if (land) { H = 240; W = clamp(Math.round(H * innerWidth / innerHeight), 320, 560); }
-  else { W = 216; H = clamp(Math.round(W * (innerHeight / innerWidth)), 330, 480); }
-  HOR = Math.round(H * 0.335);
+  const land = innerWidth > innerHeight * 1.1;
+  layoutSplit = splitN; views = [];
+  if (splitN > 1) {   // Splitscreen: Querformat = nebeneinander, Hochformat = übereinander; jede Hälfte rendert in eine eigene Zeichenfläche
+    const gap = 2;
+    if (land) { H = 270; W = clamp(Math.round(H * innerWidth / innerHeight), 480, 700); }
+    else { W = 240; H = clamp(Math.round(W * (innerHeight / innerWidth)), 380, 560); }
+    const vw = land ? ((W - gap) / 2) | 0 : W, vh = land ? H : ((H - gap) / 2) | 0;
+    for (let i = 0; i < 2; i++) {
+      const cv = document.createElement('canvas'); cv.width = vw; cv.height = vh;
+      const cx = cv.getContext('2d', { alpha: false }); cx.imageSmoothingEnabled = false;
+      const hor = Math.round(vh * 0.335), gi = cx.createImageData(vw, vh - hor - 1);
+      views.push({ cv, cx, w: vw, h: vh, hor, gi, g32: new Uint32Array(gi.data.buffer), x: land ? (i ? W - vw : 0) : 0, y: land ? 0 : (i ? H - vh : 0), tf: 0 });
+    }
+    HOR = Math.round(H * 0.335);
+  } else if (land) { H = 240; W = clamp(Math.round(H * innerWidth / innerHeight), 320, 560); HOR = Math.round(H * 0.335); }
+  else { W = 216; H = clamp(Math.round(W * (innerHeight / innerWidth)), 330, 480); HOR = Math.round(H * 0.335); }
+  ctx = mainCtx;
   canvas.width = W; canvas.height = H;
-  const s = Math.min(innerWidth / W, innerHeight / H);
-  canvas.style.width = W * s + 'px'; canvas.style.height = H * s + 'px';
+  const sc = Math.min(innerWidth / W, innerHeight / H);
+  canvas.style.width = W * sc + 'px'; canvas.style.height = H * sc + 'px';
   groundImg = ctx.createImageData(W, H - HOR - 1);
   g32 = new Uint32Array(groundImg.data.buffer);
   ctx.imageSmoothingEnabled = false;
@@ -2794,7 +2860,7 @@ addEventListener('resize', applyTouch);
 
 const typing = e => e.target && /^(INPUT|TEXTAREA)$/.test(e.target.tagName);
 addEventListener('keydown', e => {
-  if (capture && capture.type === 'key') {
+  if (capture && capture.type !== 'pad') {
     e.preventDefault(); if (e.repeat) return;
     const t = keyToken(e);
     finishCapture(e.code === 'Escape' ? null : (t === 'Delete' || t === 'Backspace') ? '' : /^[A-Za-z0-9]{1,20}$/.test(t) ? t : null);
@@ -2802,9 +2868,11 @@ addEventListener('keydown', e => {
   }
   if (typing(e) || editing()) return;
   const t = keyToken(e);
-  for (const a of ACTIONS) if (settings.keys[a].includes(t)) {
+  for (let p = 0; p < (splitN > 1 ? 2 : 1); p++) for (const a of ACTIONS) {
+    if (a === 'pause' && p === 1) continue;
+    if (!keySlots(p, a).includes(t)) continue;
     e.preventDefault(); lastDev = 'key';
-    if (a === 'item') { if (!e.repeat && !paused) input.itemTap = true; }
+    if (a === 'item') { if (!e.repeat && !paused) inputs[p].itemTap = true; }
     else if (a === 'pause') { if (!e.repeat) togglePause(); }
     else { keysDown.add(t); syncInput(); }
     return;
@@ -2846,6 +2914,7 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.ser
 
 window.__fk = {
   get karts() { return karts; }, get track() { return track; }, get projs() { return projs; }, get drops() { return drops; },
+  get splitN() { return splitN; }, get players() { return players; }, inputs, setSplit(v) { splitWant = !!v; }, get views() { return views; },
   stats, settings, account, WORLDS, startRace, update, render, useItem, openMenu, closeMenu, startGP, showHome, get paused() { return paused; }, get mode() { return mode; }, get demo() { return demo; }, get gp() { return gp; },
 };
 })();
