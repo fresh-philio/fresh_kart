@@ -17,12 +17,12 @@
   html,body{margin:0;height:100%;background:#101018;overflow:hidden;overscroll-behavior:none;touch-action:none;font-family:ui-monospace,Menlo,Consolas,monospace}
   #wrap{position:fixed;inset:0;display:flex;align-items:center;justify-content:center}
   canvas{image-rendering:pixelated;image-rendering:crisp-edges;display:block;background:#000}
-  .btn{position:fixed;bottom:calc(18px + env(safe-area-inset-bottom));width:72px;height:72px;border-radius:50%;border:3px solid rgba(255,255,255,.75);background:rgba(20,20,32,.45);color:#fff;font:bold 30px/1 ui-monospace,monospace;display:flex;align-items:center;justify-content:center;backdrop-filter:blur(2px)}
+  .btn{position:fixed;bottom:calc(18px + env(safe-area-inset-bottom));width:calc(72px*var(--ts,1));height:calc(72px*var(--ts,1));border-radius:50%;border:3px solid rgba(255,255,255,.75);background:rgba(20,20,32,.45);color:#fff;font:bold 30px/1 ui-monospace,monospace;display:flex;align-items:center;justify-content:center;backdrop-filter:blur(2px)}
   .btn.on{background:rgba(255,225,77,.55)}
   #bL{left:10px;bottom:calc(68px + env(safe-area-inset-bottom))}
-  #bR{left:90px;bottom:calc(68px + env(safe-area-inset-bottom))}
-  #bD{right:10px;bottom:calc(44px + env(safe-area-inset-bottom));width:88px;height:88px;font-size:15px;border-color:#ffe14d;color:#ffe14d}
-  #bI{right:106px;bottom:calc(68px + env(safe-area-inset-bottom));font-size:14px;border-color:#7cf0ff;color:#7cf0ff}
+  #bR{left:calc(18px + 72px*var(--ts,1));bottom:calc(68px + env(safe-area-inset-bottom))}
+  #bD{right:10px;bottom:calc(44px + env(safe-area-inset-bottom));width:calc(88px*var(--ts,1));height:calc(88px*var(--ts,1));font-size:15px;border-color:#ffe14d;color:#ffe14d}
+  #bI{right:calc(18px + 88px*var(--ts,1));bottom:calc(68px + env(safe-area-inset-bottom));font-size:14px;border-color:#7cf0ff;color:#7cf0ff}
   #bNew{position:fixed;bottom:calc(8px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);background:rgba(20,20,32,.6);color:#fff;border:2px solid rgba(255,255,255,.5);border-radius:10px;padding:4px 8px;font:bold 10px ui-monospace,monospace;display:none}
   .panel{max-height:88vh;overflow-y:auto;touch-action:pan-y;position:fixed;z-index:5;left:50%;top:50%;transform:translate(-50%,-50%);width:min(86vw,340px);background:rgba(16,16,24,.92);border:3px solid #ffe14d;border-radius:14px;padding:16px;color:#fff;text-align:center}
   .panel[hidden]{display:none}
@@ -52,6 +52,16 @@
   .seg button:not(.sel){background:#262638;color:#fff;border:2px solid #444}
   #loading{position:fixed;inset:0;z-index:9;display:flex;align-items:center;justify-content:center;background:rgba(8,10,24,.82);color:#ffe14d;font:bold 18px ui-monospace,monospace;text-align:center;padding:20px}
   body.in-menu .btn,body.in-menu #bNew{display:none}
+  body.no-touch .btn{display:none!important}
+  body.editing .btn{display:flex!important;outline:2px dashed #ffe14d;outline-offset:3px;touch-action:none;z-index:12}
+  body.editing #bNew{display:none!important}
+  #editBar{position:fixed;z-index:13;top:calc(8px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);display:flex;gap:6px;align-items:center;justify-content:center;flex-wrap:wrap;max-width:96vw;background:rgba(16,16,24,.94);border:2px solid #ffe14d;border-radius:12px;padding:6px 8px;color:#fff;font:bold 12px ui-monospace,monospace}
+  #editBar[hidden]{display:none}
+  #editBar button{padding:8px 10px;border-radius:8px;border:0;background:#ffe14d;color:#101018;font:bold 12px ui-monospace,monospace}
+  .krow{display:flex;gap:6px;align-items:center;margin-bottom:6px}.krow span{flex:1;text-align:left;font-size:13px}
+  .panel button.kb{flex:0 0 94px;padding:8px 4px;background:#262638;color:#fff;border:2px solid #555;font-size:12px}
+  .panel button.kb.cap{border-color:#ffe14d;color:#ffe14d}
+  .help{text-align:left;font-size:12px;line-height:1.5;color:#cfd8e3}.help p{margin:0 0 8px}.help b{color:#ffe14d}
   #logoBox{margin:0 0 16px;min-height:70px}
   .logoimg{display:block;max-width:100%;max-height:200px;margin:0 auto}
   .flogo{text-align:center}
@@ -82,6 +92,7 @@
 <div class="btn" id="bD">DRIFT</div>
 <div class="btn" id="bI">ITEM</div>
 <button id="bNew">Neue Strecke</button>
+<div id="editBar" hidden><span>Buttons ziehen</span><button id="eMinus">Kleiner</button><button id="ePlus">Größer</button><button id="eReset">Zurücksetzen</button><button id="eDone">Fertig</button></div>
 <div id="result" class="panel" hidden></div>
 <div id="menu" class="panel" hidden></div>
 <div id="home" hidden></div>

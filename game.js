@@ -2,7 +2,7 @@
 /* Fresh Kart v0.0.3 – Mode-7-Prototyp
    Prozedurale Strecke, 6 Kart-Rennen, Items, Boost-Pads, Rampen, Kisten. */
 (() => {
-const VERSION = '0.5.1';
+const VERSION = '0.6.0';
 
 /* ================= Konfiguration ================= */
 let W = 216;                   // interne Renderbreite (Pixel-Look); im Querformat breiter, siehe layout()
@@ -53,13 +53,21 @@ const DIFFS = [
   { skill: [0.97, 1.04], rubK: 0.70, rubMin: 0.97, rubMax: 1.14, itemDelay: [0.5, 1.5], drift: false },
 ];
 const SET_KEY = 'freshkart.settings';
-const settings = { name: 'Spieler', diff: 1, len: 1, wid: 1, gfx: 0, fps: 0, kb: 0, kc: 9, face: { skin: 0, eyes: 0, mouth: 0, acc: 0 } };
+const ACTIONS = ['left', 'right', 'drift', 'item', 'pause'];
+const ACT_N = { left: 'Links lenken', right: 'Rechts lenken', drift: 'Drift (halten)', item: 'Item benutzen', pause: 'Pause' };
+const DEF_KEYS = { left: ['KeyA', 'ArrowLeft'], right: ['KeyD', 'ArrowRight'], drift: ['Space', 'Shift'], item: ['KeyE', 'Enter'], pause: ['Escape', 'KeyP'] };
+const DEF_PAD = { left: ['a0-', 'b14'], right: ['a0+', 'b15'], drift: ['b0', 'b7'], item: ['b2', 'b5'], pause: ['b9', null] };   // Standard-Mapping: A, RT / X, RB / Start
+const cloneB = o => JSON.parse(JSON.stringify(o));
+const settings = { keys: cloneB(DEF_KEYS), pad: cloneB(DEF_PAD), touch: 0, ts: 1, tl: { p: null, l: null }, name: 'Spieler', diff: 1, len: 1, wid: 1, gfx: 0, fps: 0, kb: 0, kc: 9, face: { skin: 0, eyes: 0, mouth: 0, acc: 0 } };
 function loadSettings() {
   try {
     const o = JSON.parse(localStorage.getItem(SET_KEY) || '{}');
     if (typeof o.name === 'string' && o.name.trim()) settings.name = o.name.trim().slice(0, 12);
     for (const k of ['diff', 'len', 'wid', 'gfx']) if ([0, 1, 2].includes(o[k])) settings[k] = o[k];
     if ([0, 1].includes(o.fps)) settings.fps = o.fps;
+    for (const k of ['touch', 'ts']) if ([0, 1, 2].includes(o[k])) settings[k] = o[k];
+    for (const [grp, re] of [['keys', /^[A-Za-z0-9]{1,20}$/], ['pad', /^(b\d{1,2}|a\d[+-])$/]]) if (o[grp] && typeof o[grp] === 'object') for (const a of ACTIONS) { const v = o[grp][a]; if (Array.isArray(v) && v.length === 2 && v.every(t => t === null || (typeof t === 'string' && re.test(t)))) settings[grp][a] = v; }
+    for (const od of ['p', 'l']) { const l = o.tl && o.tl[od]; if (l && ['bL', 'bR', 'bD', 'bI'].every(id => Array.isArray(l[id]) && l[id].length === 2 && l[id].every(n => typeof n === 'number' && n >= 0 && n <= 1))) settings.tl[od] = l; }
     for (const k of ['kb', 'kc']) if (Number.isInteger(o[k]) && o[k] >= 0 && o[k] < PAL_K.length) settings[k] = o[k];
     if (o.face && typeof o.face === 'object') for (const [k, n] of [['skin', SKINS.length], ['eyes', EYES_N.length], ['mouth', MOUTH_N.length], ['acc', ACC_N.length]]) if (Number.isInteger(o.face[k]) && o.face[k] >= 0 && o.face[k] < n) settings.face[k] = o.face[k];
   } catch (_) {}
@@ -1407,7 +1415,72 @@ let track = null, karts = [], player = null;
 let projs = [], drops = [], fx = [], fireballs = [], fbT = 3;
 let state = 'countdown', cdTime = 3.2, raceTime = 0, simTime = 0, paused = false, demo = false, mode = 'menu', raceDiff = 1;
 const cam = { x: 0, y: 0, ang: 0 };
-const input = { left: false, right: false, drift: false, itemTap: false };
+/* ================= Eingabe: Tastatur, Controller, Touch ================= */
+const input = { left: false, right: false, drift: false, itemTap: false, axis: 0 };
+const keysDown = new Set();
+let touchHeld = {}, padOn = new Set(), padPrev = new Set(), lastDev = 'touch', capture = null;
+const heldBy = (grp, a, set) => settings[grp][a].some(t => t && set.has(t));
+function syncInput() { for (const a of ['left', 'right', 'drift']) input[a] = !!(touchHeld[a] || heldBy('keys', a, keysDown) || heldBy('pad', a, padOn)); }
+function clearInput() { keysDown.clear(); touchHeld = {}; input.left = input.right = input.drift = false; input.axis = 0; }
+function keyToken(e) { let c = e.code || e.key || ''; if (/^(Shift|Control|Alt|Meta)(Left|Right)$/.test(c)) c = c.replace(/(Left|Right)$/, ''); if (c === 'NumpadEnter') c = 'Enter'; return c; }
+const KEY_N = { ArrowLeft: '←', ArrowRight: '→', ArrowUp: '↑', ArrowDown: '↓', Space: 'Leertaste', Shift: 'Shift', Control: 'Strg', Alt: 'Alt', Enter: 'Enter', Escape: 'Esc', Backspace: '⌫', Tab: 'Tab', Comma: ',', Period: '.', Minus: '-', Slash: '/' };
+function keyLabel(t) { if (!t) return '–'; if (KEY_N[t]) return KEY_N[t]; if (/^Key[A-Z]$/.test(t)) return t.slice(3); if (/^Digit\d$/.test(t)) return t.slice(5); if (/^Numpad/.test(t)) return 'Num ' + t.slice(6); return t; }
+const PAD_N = ['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'Zurück', 'Start', 'L3', 'R3', '↑', '↓', '←', '→', 'Home'];
+function padLabel(t) {
+  if (!t) return '–';
+  if (t[0] === 'b') return PAD_N[+t.slice(1)] || 'Taste ' + t.slice(1);
+  const ax = +t[1], d = t[2], nm = ['Stick', 'Stick', 'R-Stick', 'R-Stick'][ax];
+  return nm ? nm + ' ' + (ax % 2 === 0 ? (d === '-' ? '←' : '→') : (d === '-' ? '↑' : '↓')) : 'Achse ' + ax + d;
+}
+const togglePause = () => { if (paused) closeMenu(); else openMenu(); };
+function pollPads() {
+  const gps = (navigator.getGamepads && navigator.getGamepads()) || [], on = new Set();
+  let ax = 0;
+  for (const gp of gps) {
+    if (!gp || !gp.connected) continue;
+    gp.buttons.forEach((b, i) => { if (b.pressed || b.value > 0.5) on.add('b' + i); });
+    gp.axes.forEach((v, i) => { if (i > 7) return; if (v < -0.5) on.add('a' + i + '-'); else if (v > 0.5) on.add('a' + i + '+'); if (i === 0 && Math.abs(v) > Math.abs(ax)) ax = v; });
+  }
+  padOn = on;
+  if (capture && capture.type === 'pad') {
+    for (const t of [...capture.ignore]) if (!on.has(t)) capture.ignore.delete(t);
+    for (const t of on) if (!capture.ignore.has(t)) { finishCapture(t); break; }
+    padPrev = on; return;
+  }
+  if ([...on].some(t => !padPrev.has(t))) lastDev = 'pad';
+  for (const a of ['item', 'pause']) if (settings.pad[a].some(t => t && on.has(t) && !padPrev.has(t))) { if (a === 'item') { if (!paused) input.itemTap = true; } else togglePause(); }
+  const usesAx = settings.pad.left.includes('a0-') || settings.pad.right.includes('a0+');   // Analog-Lenken, wenn der linke Stick belegt ist
+  input.axis = usesAx && Math.abs(ax) > 0.12 ? clamp((Math.abs(ax) - 0.12) / 0.78, 0, 1) * Math.sign(ax) : 0;
+  syncInput(); padPrev = on;
+}
+function startCapture(type, a, s) { capture = { type, a, s, ignore: new Set(padOn) }; keysDown.clear(); syncInput(); }
+function finishCapture(tok) {   // null = abbrechen, '' = Belegung löschen
+  const c = capture; capture = null;
+  if (c && tok !== null) {
+    const grp = c.type === 'key' ? 'keys' : 'pad';
+    if (tok) for (const a of ACTIONS) settings[grp][a] = settings[grp][a].map(t => (t === tok ? null : t));
+    settings[grp][c.a][c.s] = tok || null; saveSettings();
+  }
+  if (typeof renderHome === 'function' && homeScreen === 'controls' && !homeEl.hidden) renderHome();
+}
+function hintLines() {
+  const dev = lastDev === 'touch' && document.body.classList.contains('no-touch') ? 'key' : lastDev;
+  const lab = (g, a, n = 2) => settings[g][a].filter(Boolean).slice(0, n).map(g === 'keys' ? keyLabel : padLabel).join(' ');
+  if (dev === 'key') return [`Lenken: ${lab('keys', 'left')} / ${lab('keys', 'right')}`, `Drift (halten): ${lab('keys', 'drift', 1)}   Item: ${lab('keys', 'item', 1)}`];
+  if (dev === 'pad') return [`Lenken: ${padLabel(settings.pad.left[0])} / ${padLabel(settings.pad.right[0])}`, `Drift (halten): ${lab('pad', 'drift', 1)}   Item: ${lab('pad', 'item', 1)}`];
+  return ['Lenken: ◀ ▶ unten links', 'Drift: halten · Item: tippen'];
+}
+function helpHtml() {
+  const L = (g, a) => settings[g][a].filter(Boolean).map(g === 'keys' ? keyLabel : padLabel).join(' / ') || '–';
+  return `<div class="help">
+    <p><b>Ziel:</b> ${LAPS} Runden, Platz 1 gewinnt. Gas gibt dein Kart automatisch.</p>
+    <p><b>Lenken:</b><br>Tastatur ${L('keys', 'left')} · ${L('keys', 'right')}<br>Controller: linker Stick / Steuerkreuz<br>Touch: ◀ ▶</p>
+    <p><b>Drift:</b> In der Kurve gedrückt halten, dann rutschst du enger durch. Über 1 s driften und loslassen = Mini-Boost, über 2 s = großer Boost.<br>Tastatur ${L('keys', 'drift')} · Controller ${L('pad', 'drift')} · Touch DRIFT</p>
+    <p><b>Item:</b> Fragezeichen-Würfel einsammeln, das Item erscheint oben in der Mitte.<br>Tastatur ${L('keys', 'item')} · Controller ${L('pad', 'item')} · Touch ITEM</p>
+    <p><b>Items:</b> Banane: Gegner drehen sich · Schleim: bremst länger · Grüner Panzer: geradeaus · Roter: verfolgt den Vordermann · Blauer: jagt den Führenden · Rakete: explodiert · Boxhandschuh: stößt Gegner zur Seite · Cat-Mode: kurz unverwundbar</p>
+    <p><b>Strecke:</b> Gelbe/blaue Pads = Boost (blau länger) · Rampen = Sprung mit Landeboost · Schlamm, Sand und Eis verändern den Grip · Kisten sind Hindernisse · Fällst du zu weit von der Strecke, setzt dich der Rücksetz-Dienst zurück.</p>
+  </div>`;
+}
 const stats = { use: {}, hits: 0, jumps: 0, crates: 0, pads: 0, boxes: 0, logs: 0, bounces: 0, animals: 0, sands: 0, unstuck: 0 };
 
 function startRace(seed, o = {}) {
@@ -1906,7 +1979,7 @@ function aiControl(k) {
 }
 
 function playerControl(k) {
-  k.steerCmd = (input.right ? 1 : 0) - (input.left ? 1 : 0);
+  k.steerCmd = input.axis || (input.right ? 1 : 0) - (input.left ? 1 : 0);
   k.driftHeld = input.drift;
   k.cap = MAX_SPEED;
 }
@@ -2114,18 +2187,20 @@ function showGpResult(r, place, el) {
 /* ================= Pause-Menü ================= */
 function openMenu() {
   if (demo || state === 'finished' || paused) return;
-  paused = true; input.left = input.right = input.drift = false;
+  paused = true; clearInput(); menuView = '';
   renderMenu(); menuEl.hidden = false;
 }
-function closeMenu() { paused = false; menuEl.hidden = true; }
+let menuView = '';
+function closeMenu() { paused = false; menuEl.hidden = true; menuView = ''; }
 function renderMenu() {
+  if (menuView === 'help') { menuEl.innerHTML = `<h2>Steuerung & Hilfe</h2>${helpHtml()}<div class="col"><button class="alt" data-a="helpback">Zurück</button></div><p class="mut">Belegung ändern: Hauptmenü → Steuerung</p>`; return; }
   const inGp = mode === 'gp';
   let h = `<h2>Pause</h2><div class="col">
     <button data-a="resume">Weiter</button>
     <button class="alt" data-a="restart">${inGp ? 'Rennen neu starten' : 'Neustart (#' + codeOf(track) + ')'}</button>`;
   if (!inGp) h += `<button class="alt" data-a="new">Neue Strecke</button>
     <button class="alt" data-a="save">${isSaved(track) ? '★ Gespeichert – entfernen' : '☆ Strecke speichern'}</button>`;
-  h += `<button class="alt" data-a="home">${inGp ? 'Grand Prix abbrechen' : 'Hauptmenü'}</button></div>`;
+  h += `<button class="alt" data-a="help">❓ Steuerung & Hilfe</button><button class="alt" data-a="home">${inGp ? 'Grand Prix abbrechen' : 'Hauptmenü'}</button></div>`;
   if (!inGp) h += `<h3>Strecke per Code</h3>
     <div class="row"><input id="seedIn" type="text" inputmode="text" maxlength="14" placeholder="z.B. 4711 oder 4711-MND"><button data-a="go">Los</button></div>
     <h3>Gespeicherte Strecken</h3>${savedHtml()}`;
@@ -2136,6 +2211,8 @@ menuEl.addEventListener('click', e => {
   if (!b) return;
   const a = b.dataset.a;
   if (a === 'resume') closeMenu();
+  else if (a === 'help') { menuView = 'help'; renderMenu(); }
+  else if (a === 'helpback') { menuView = ''; renderMenu(); }
   else if (a === 'restart') again();
   else if (a === 'new') newTrack();
   else if (a === 'save') { toggleSave(track); renderMenu(); }
@@ -2207,7 +2284,8 @@ function renderHome() {
       <button data-a="quick">▶ Schnelles Spiel</button>
       <button data-a="gpinfo">🏆 Grand Prix</button>
       <button class="alt" data-a="tracks">★ Eigene Strecken</button>
-      <button class="alt" data-a="settings">⚙ Einstellungen</button></div>
+      <button class="alt" data-a="settings">⚙ Einstellungen</button>
+      <button class="alt" data-a="controls">🎮 Steuerung & Hilfe</button></div>
       <p class="mut">${faceImg(0)} ⭐ ${account.points} Punkte · ${esc(settings.name)} · CPU ${DIFF_NAMES[settings.diff]} · ${LEN_NAMES[settings.len]} · ${WID_NAMES[settings.wid]}</p>
       <p class="mut">Fresh Kart v${VERSION}</p>`;
   } else if (homeScreen === 'settings') {
@@ -2224,6 +2302,19 @@ function renderHome() {
       <h3>FPS-Anzeige</h3>${seg('fps', ['Aus', 'An'])}
       <p class="mut">Länge und Breite gelten für neue Strecken. „Lang“ braucht mehr Speicher und Ladezeit.</p>
       <div class="col"><button class="alt" data-a="back">Zurück</button></div>`;
+  } else if (homeScreen === 'controls') {
+    const rows = (grp, type) => ACTIONS.map(a => `<div class="krow"><span>${ACT_N[a]}</span>${[0, 1].map(sl => { const cp = capture && capture.type === type && capture.a === a && capture.s === sl; return `<button class="kb${cp ? ' cap' : ''}" data-a="cap" data-t="${type}" data-act="${a}" data-s="${sl}">${cp ? 'Drücke …' : (type === 'key' ? keyLabel : padLabel)(settings[grp][a][sl])}</button>`; }).join('')}</div>`).join('');
+    const gps = [...((navigator.getGamepads && navigator.getGamepads()) || [])].filter(g => g && g.connected);
+    const capHint = capture ? `<p class="mut">${capture.type === 'key' ? 'Neue Taste drücken · Entf = leeren · Esc = abbrechen' : 'Taste drücken oder Stick bewegen'}</p><div class="col"><button class="alt" data-a="capx">Abbrechen</button></div>` : '';
+    h = `<h2>Steuerung & Hilfe</h2>${helpHtml()}
+      <h3>Tastatur</h3>${rows('keys', 'key')}${capture && capture.type === 'key' ? capHint : '<p class="mut">Auf eine Taste klicken, dann die neue Taste drücken. Pro Aktion zwei Belegungen.</p><div class="col"><button class="alt" data-a="kreset">Tastatur zurücksetzen</button></div>'}
+      <h3>Controller</h3>${gps.length ? gps.map(g => `<p class="mut">🎮 ${esc(g.id.slice(0, 46))}${g.mapping === 'standard' ? '' : ' – ungewöhnliche Belegung, bei Bedarf unten selbst belegen'}</p>`).join('') : '<p class="mut">Kein Controller erkannt. Drücke eine Taste am Controller, der Browser meldet ihn erst dann.</p>'}
+      ${rows('pad', 'pad')}${capture && capture.type === 'pad' ? capHint : '<p class="mut">Namen nach Xbox-Layout (PlayStation: A = ✕, B = ○, X = □, Y = △).</p><div class="col"><button class="alt" data-a="preset">Controller zurücksetzen</button></div>'}
+      <h3>Touch-Buttons</h3>${seg('touch', ['Auto', 'An', 'Aus'])}
+      <h3>Button-Größe</h3>${seg('ts', ['Klein', 'Mittel', 'Groß'])}
+      <div class="col" style="margin-top:8px"><button class="alt" data-a="tedit">Buttons anordnen</button></div>
+      <p class="mut">Auto: Touch-Buttons erscheinen nur auf Touch-Geräten.</p>
+      <div class="col" style="margin-top:10px"><button class="alt" data-a="back">Zurück</button></div>`;
   } else if (homeScreen === 'gp') {
     h = `<h2>Grand Prix</h2>
       <p class="mut" style="text-align:left">${GP_RACES} zufällige Kurse, die für den ganzen Grand Prix gleich bleiben. Die Punkte pro Rennen (${GP_POINTS.join(' / ')}) gehen aufs Punktekonto und schalten neue Welten frei.</p>
@@ -2265,9 +2356,14 @@ homeEl.addEventListener('click', e => {
   if (a === 'quick') { const rw = WORLDS.filter(w => w.ready); if (rw.length > 1) { homeScreen = 'qworld'; renderHome(); } else startQuick(rw[0].id); }
   else if (a === 'qstart') startQuick(b.dataset.w);
   else if (a === 'gpinfo') { homeScreen = 'gp'; renderHome(); }
-  else if (a === 'tracks' || a === 'settings') { homeScreen = a; renderHome(); }
-  else if (a === 'back') { homeScreen = 'home'; renderHome(); }
-  else if (a === 'set') { settings[b.dataset.k] = parseInt(b.dataset.v, 10); saveSettings(); renderHome(); }
+  else if (a === 'tracks' || a === 'settings' || a === 'controls') { homeScreen = a; renderHome(); }
+  else if (a === 'back') { capture = null; homeScreen = 'home'; renderHome(); }
+  else if (a === 'set') { settings[b.dataset.k] = parseInt(b.dataset.v, 10); saveSettings(); if (b.dataset.k === 'touch' || b.dataset.k === 'ts') applyTouch(); renderHome(); }
+  else if (a === 'cap') { startCapture(b.dataset.t, b.dataset.act, +b.dataset.s); renderHome(); }
+  else if (a === 'capx') finishCapture(null);
+  else if (a === 'kreset') { settings.keys = cloneB(DEF_KEYS); saveSettings(); renderHome(); }
+  else if (a === 'preset') { settings.pad = cloneB(DEF_PAD); saveSettings(); renderHome(); }
+  else if (a === 'tedit') startEdit();
   else if (a === 'face') { const k = b.dataset.k, n = { skin: SKINS.length, eyes: EYES_N.length, mouth: MOUTH_N.length, acc: ACC_N.length }[k]; settings.face[k] = (settings.face[k] + parseInt(b.dataset.d, 10) + n) % n; applyPlayerStyle(); saveSettings(); renderHome(); }
   else if (a === 'kcol') { settings[b.dataset.k] = parseInt(b.dataset.v, 10); applyPlayerStyle(); saveSettings(); renderHome(); }
   else if (a === 'gpstart') startGP(b.dataset.w);
@@ -2573,6 +2669,7 @@ function drawHUD() {
   }
   text(`${Math.round(player.speed / MAX_SPEED * 100)} km/h`, 6, 46, 9, 'left', '#ddd');
   text(`${mode === 'gp' ? 'GP ' + (gp.i + 1) + '/' + GP_RACES : '#' + codeOf(track)} v${VERSION}`, W - 4, 78, 7, 'right', '#cfd8e3');
+  if (state === 'countdown' && !paused) hintLines().forEach((l, i) => text(l, W / 2, HOR + 12 + i * 11, 8, 'center', '#ffe9a0'));
   // Item-Slot
   const sx0 = W / 2 - 15, sy0 = 20;
   ctx.fillStyle = 'rgba(10,10,20,.55)'; ctx.fillRect(sx0, sy0, 30, 30);
@@ -2642,10 +2739,11 @@ function layout() {
   ctx.imageSmoothingEnabled = false;
 }
 
+const editing = () => document.body.classList.contains('editing');
 function bindBtn(id, key) {
   const el = document.getElementById(id);
-  const on = e => { e.preventDefault(); input[key] = true; el.classList.add('on'); try { el.setPointerCapture(e.pointerId); } catch (_) {} };
-  const off = () => { input[key] = false; el.classList.remove('on'); };
+  const on = e => { if (editing()) return; e.preventDefault(); touchHeld[key] = true; lastDev = 'touch'; syncInput(); el.classList.add('on'); try { el.setPointerCapture(e.pointerId); } catch (_) {} };
+  const off = () => { touchHeld[key] = false; syncInput(); el.classList.remove('on'); };
   el.addEventListener('pointerdown', on);
   ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(ev => el.addEventListener(ev, off));
   el.addEventListener('contextmenu', e => e.preventDefault());
@@ -2653,25 +2751,72 @@ function bindBtn(id, key) {
 bindBtn('bL', 'left'); bindBtn('bR', 'right'); bindBtn('bD', 'drift');
 (() => {
   const el = document.getElementById('bI');
-  el.addEventListener('pointerdown', e => { e.preventDefault(); input.itemTap = true; el.classList.add('on'); });
+  el.addEventListener('pointerdown', e => { if (editing()) return; e.preventDefault(); lastDev = 'touch'; if (!paused) input.itemTap = true; el.classList.add('on'); });
   ['pointerup', 'pointercancel', 'pointerleave'].forEach(ev => el.addEventListener(ev, () => el.classList.remove('on')));
   el.addEventListener('contextmenu', e => e.preventDefault());
 })();
 document.getElementById('bNew').addEventListener('click', newTrack);
 
-const KEYS = { ArrowLeft: 'left', a: 'left', A: 'left', ArrowRight: 'right', d: 'right', D: 'right', ' ': 'drift', Shift: 'drift' };
+/* Touch-Buttons: Sichtbarkeit (Auto/An/Aus), Größe, frei verschiebbar (je Hoch-/Querformat) */
+const TB_IDS = ['bL', 'bR', 'bD', 'bI'], TB_SIZE = { bL: 72, bR: 72, bD: 88, bI: 72 }, TS_SCALE = [0.8, 1, 1.25];
+let touchSeen = false;
+const orient = () => (innerWidth > innerHeight * 1.1 ? 'l' : 'p');
+function applyTouch() {
+  const coarse = !!(window.matchMedia && matchMedia('(pointer:coarse)').matches), m = settings.touch;
+  document.body.classList.toggle('no-touch', !(m === 1 || (m === 0 && (coarse || touchSeen))));
+  document.documentElement.style.setProperty('--ts', TS_SCALE[settings.ts]);
+  const L = settings.tl[orient()];
+  for (const id of TB_IDS) {
+    const el = document.getElementById(id), st = el.style;
+    if (L) { const w = TB_SIZE[id] * TS_SCALE[settings.ts]; st.left = (L[id][0] * innerWidth - w / 2) + 'px'; st.top = (L[id][1] * innerHeight - w / 2) + 'px'; st.right = st.bottom = 'auto'; }
+    else st.left = st.top = st.right = st.bottom = '';
+  }
+}
+function ensureCustom() {
+  const o = orient();
+  if (!settings.tl[o]) { const L = {}; for (const id of TB_IDS) { const r = document.getElementById(id).getBoundingClientRect(); L[id] = [clamp((r.left + r.width / 2) / innerWidth, 0, 1), clamp((r.top + r.height / 2) / innerHeight, 0, 1)]; } settings.tl[o] = L; }
+}
+function startEdit() { capture = null; homeEl.hidden = true; document.body.classList.add('editing'); document.getElementById('editBar').hidden = false; applyTouch(); }
+function endEdit() { document.body.classList.remove('editing'); document.getElementById('editBar').hidden = true; homeEl.hidden = false; homeScreen = 'controls'; renderHome(); applyTouch(); }
+for (const id of TB_IDS) {
+  const el = document.getElementById(id); let drag = null;
+  el.addEventListener('pointerdown', e => { if (!editing()) return; e.preventDefault(); e.stopImmediatePropagation(); ensureCustom(); const r = el.getBoundingClientRect(); drag = { dx: e.clientX - (r.left + r.width / 2), dy: e.clientY - (r.top + r.height / 2) }; try { el.setPointerCapture(e.pointerId); } catch (_) {} }, true);
+  el.addEventListener('pointermove', e => { if (!drag) return; settings.tl[orient()][id] = [clamp((e.clientX - drag.dx) / innerWidth, 0.04, 0.96), clamp((e.clientY - drag.dy) / innerHeight, 0.04, 0.96)]; applyTouch(); });
+  const end = () => { if (drag) { drag = null; saveSettings(); } };
+  el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
+}
+document.getElementById('eMinus').onclick = () => { settings.ts = clamp(settings.ts - 1, 0, 2); saveSettings(); applyTouch(); };
+document.getElementById('ePlus').onclick = () => { settings.ts = clamp(settings.ts + 1, 0, 2); saveSettings(); applyTouch(); };
+document.getElementById('eReset').onclick = () => { settings.tl[orient()] = null; saveSettings(); applyTouch(); };
+document.getElementById('eDone').onclick = endEdit;
+addEventListener('touchstart', () => { if (!touchSeen) { touchSeen = true; lastDev = 'touch'; applyTouch(); } }, { passive: true });
+addEventListener('resize', applyTouch);
+
 const typing = e => e.target && /^(INPUT|TEXTAREA)$/.test(e.target.tagName);
 addEventListener('keydown', e => {
-  if (typing(e)) return;
-  if (KEYS[e.key]) { input[KEYS[e.key]] = true; e.preventDefault(); }
-  else if (['e', 'E', 'x', 'X', 'Enter'].includes(e.key) && !e.repeat) { input.itemTap = true; e.preventDefault(); }
-  else if ((e.key === 'Escape' || e.key === 'p' || e.key === 'P') && !e.repeat) { paused ? closeMenu() : openMenu(); e.preventDefault(); }
+  if (capture && capture.type === 'key') {
+    e.preventDefault(); if (e.repeat) return;
+    const t = keyToken(e);
+    finishCapture(e.code === 'Escape' ? null : (t === 'Delete' || t === 'Backspace') ? '' : /^[A-Za-z0-9]{1,20}$/.test(t) ? t : null);
+    return;
+  }
+  if (typing(e) || editing()) return;
+  const t = keyToken(e);
+  for (const a of ACTIONS) if (settings.keys[a].includes(t)) {
+    e.preventDefault(); lastDev = 'key';
+    if (a === 'item') { if (!e.repeat && !paused) input.itemTap = true; }
+    else if (a === 'pause') { if (!e.repeat) togglePause(); }
+    else { keysDown.add(t); syncInput(); }
+    return;
+  }
 });
-addEventListener('keyup', e => { if (!typing(e) && KEYS[e.key]) input[KEYS[e.key]] = false; });
+addEventListener('keyup', e => { if (keysDown.delete(keyToken(e))) syncInput(); });
 addEventListener('resize', layout);
-addEventListener('blur', () => { input.left = input.right = input.drift = false; });
+addEventListener('blur', clearInput);
+addEventListener('gamepadconnected', () => { lastDev = 'pad'; if (homeScreen === 'controls' && !homeEl.hidden && !capture) renderHome(); });
+addEventListener('gamepaddisconnected', () => { if (homeScreen === 'controls' && !homeEl.hidden && !capture) renderHome(); });
 
-loadSettings(); applyPlayerStyle(); loadAccount(); NAMES[0] = settings.name;
+loadSettings(); applyPlayerStyle(); loadAccount(); NAMES[0] = settings.name; applyTouch();
 layout();
 const hc = parseCode(location.hash.slice(1));
 if (AUTO || hc) {
@@ -2682,6 +2827,7 @@ if (AUTO || hc) {
 let last = performance.now();
 let fpsEMA = 16, slowT = 0, fpsShow = 60, fpsAcc = 0;
 function frame(now) {
+  pollPads();
   const raw = Math.min(100, now - last);
   const dt = Math.min(0.05, raw / 1000); last = now;
   fpsEMA = fpsEMA * 0.93 + raw * 0.07; fpsAcc += raw;
